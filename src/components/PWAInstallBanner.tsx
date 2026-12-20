@@ -27,7 +27,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
     <button
       type="button"
       onClick={() => void handleClick()}
-      aria-label="Install BlueTopUp App"
+      aria-label="Install GLOX TOPUP App"
       className="min-h-[38px] md:min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#0F8A4D] hover:bg-[#0B6F3D] text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
     >
       <Download className="w-3.5 h-3.5 shrink-0" />

@@ -1,4 +1,4 @@
-// Lightweight Web Audio API sound effects for BlueTopUp Giveaway games.
+// Lightweight Web Audio API sound effects for GLOX TOPUP Giveaway games.
 // Shares a single AudioContext and silently no-ops if audio is blocked.
 
 let sharedCtx: AudioContext | null = null;

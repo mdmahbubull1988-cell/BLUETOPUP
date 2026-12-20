@@ -22,8 +22,8 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'BlueTopUp — Instant Gaming Top-Up',
-          short_name: 'BlueTopUp',
+          name: 'GLOX TOPUP — Instant Gaming Top-Up',
+          short_name: 'GLOX TOPUP',
           description: 'Gaming diamond, membership, and voucher top-up storefront optimized for mobile and desktop.',
           theme_color: '#1472D6',
           background_color: '#F2F7FC',

@@ -387,15 +387,15 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   slaMinutes: 30,
   isManualOnline: true,
   noticeText:
-    'স্বাগতম BlueTopUp-এ! ডেলিভারি না পেলে ৩০ মিনিটে অটো মানি-ব্যাক গ্যারান্টি। সঠিক UID ও TrxID দিয়ে অর্ডার করুন।',
+    'স্বাগতম GLOX TOPUP-এ! ডেলিভারি না পেলে ৩০ মিনিটে অটো মানি-ব্যাক গ্যারান্টি। সঠিক UID ও TrxID দিয়ে অর্ডার করুন।',
   bkashNumber: '01700112233',
   nagadNumber: '01800445566',
   rocketNumber: '01900778899',
   whatsappNumber: '+8801700112233',
-  telegramLink: 'https://t.me/bluetopup_bd',
+  telegramLink: 'https://t.me/gloxtopup_bd',
   helplineNumber: '+8801700112233',
   androidAppUrl: '',
-  androidAppTitle: 'BlueTopUp Android App',
+  androidAppTitle: 'GLOX TOPUP Android App',
   androidAppNote:
     'দ্রুত অর্ডার, ওয়ালেট ট্র্যাকিং ও লাইভ নোটিফিকেশন পেতে আমাদের অ্যান্ড্রয়েড অ্যাপ ব্যবহার করুন।',
   adEnabled: false,
@@ -420,7 +420,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
 export const DEFAULT_SPIN_CONFIG: SpinConfig = {
   id: 'main',
   enabled: true,
-  title: 'BlueTopUp গিভঅ্যাওয়ে লাকি স্পিন',
+  title: 'GLOX TOPUP গিভঅ্যাওয়ে লাকি স্পিন',
   subtitle: 'মাত্র ৳5 দিয়ে স্পিন করে জিতে নিন ওয়ালেট বোনাস ও ফ্রি ফায়ার ডায়মন্ড গিভঅ্যাওয়ে!',
   spinCost: 5,
   targetSpinsPerCycle: 50,

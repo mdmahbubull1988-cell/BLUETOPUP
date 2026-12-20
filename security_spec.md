@@ -1,4 +1,4 @@
-# BlueTopUp Security Specification (Phase 0 TDD)
+# GLOX TOPUP Security Specification (Phase 0 TDD)
 
 ## 1. Data Invariants
 1. **Owner-Only Profile & Balance**: A user can only read and initialize their own `/users/{userId}` document (`uid == request.auth.uid`), starting with `balance == 0`, `totalOrders == 0`, `totalSpent == 0`.

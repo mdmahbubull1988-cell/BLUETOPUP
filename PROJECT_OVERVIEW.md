@@ -1,4 +1,4 @@
-# BlueTopUp — সম্পূর্ণ প্রজেক্ট ফাইল গাইড (Master Project Overview)
+# GLOX TOPUP — সম্পূর্ণ প্রজেক্ট ফাইল গাইড (Master Project Overview)
 
 > **গুরুত্বপূর্ণ নোট:** এই ফাইলটি আপনার পুরো প্রজেক্টের একক রেফারেন্স ডকুমেন্ট। এখানে কোনো গোপন পাসওয়ার্ড বা প্রাইভেট কী রাখা হয়নি।
 
@@ -6,7 +6,7 @@
 
 ## ১. প্রজেক্ট ও লাইভ লিংক পরিচিতি
 
-- **প্রজেক্ট নাম:** BlueTopUp — Instant Gaming Top-Up
+- **প্রজেক্ট নাম:** GLOX TOPUP — Instant Gaming Top-Up
 - **প্রযুক্তি:** React 19 + Vite 8 + TypeScript + Tailwind CSS v4 + Express (`server.ts`) + Firebase Auth & Firestore + PWA
 - **Firebase Project ID:** `knotted-purpose-rt8c4`
 - **Firestore Database ID:** `ai-studio-ee266b64-c26c-4b1a-b497-5de1aac16bd6`

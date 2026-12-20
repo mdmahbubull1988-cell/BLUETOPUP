@@ -181,7 +181,7 @@ export const AdminReportsPanel: React.FC<AdminReportsPanelProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `bluetopup-sales-report-${preset}.csv`;
+    a.download = `glox-topup-sales-report-${preset}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };

@@ -23,7 +23,7 @@ const PALETTE = [
   '#FBBF24', // Gold
   '#F59E0B', // Amber
   '#FEF08A', // Bright Gold
-  '#1472D6', // BlueTopUp Primary
+  '#1472D6', // GLOX TOPUP Primary
   '#38BDF8', // Sky Blue
   '#FFFFFF', // Crisp White
   '#10B981', // Winner Emerald

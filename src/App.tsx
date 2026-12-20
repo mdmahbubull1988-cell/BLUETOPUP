@@ -270,7 +270,7 @@ export default function App() {
     if (isAppInstallable) {
       const accepted = await triggerPwaInstall();
       if (accepted) {
-        showToast('BlueTopUp অ্যাপ ইনস্টল শুরু হয়েছে!');
+        showToast('GLOX TOPUP অ্যাপ ইনস্টল শুরু হয়েছে!');
         return;
       }
     }
@@ -1140,7 +1140,7 @@ export default function App() {
         await setDoc(userRef, {
           uid: activeUser.uid,
           displayName: cleanName,
-          email: (activeUser.email || 'user@bluetopup.app').slice(0, 120),
+          email: (activeUser.email || 'user@gloxtopup.app').slice(0, 120),
           phoneNumber: payload.phoneNumber,
           phoneVerified: true,
           registrationCompleted: true,
@@ -3663,7 +3663,7 @@ export default function App() {
                 </span>
                 <div>
                   <h2 className="text-lg font-bold text-[#0B2A4A]">
-                    {storeSettings.androidAppTitle || 'BlueTopUp Android App'}
+                    {storeSettings.androidAppTitle || 'GLOX TOPUP Android App'}
                   </h2>
                 </div>
               </div>
@@ -3687,7 +3687,7 @@ export default function App() {
               {isAppInstalled && (
                 <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-[#0F8A4D] font-bold flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>BlueTopUp অ্যাপটি ইতিমধ্যেই আপনার ডিভাইসে ইনস্টল করা আছে।</span>
+                  <span>GLOX TOPUP অ্যাপটি ইতিমধ্যেই আপনার ডিভাইসে ইনস্টল করা আছে।</span>
                 </div>
               )}
 
@@ -3711,13 +3711,13 @@ export default function App() {
                     const accepted = await triggerPwaInstall();
                     if (accepted) {
                       setInstallModalOpen(false);
-                      showToast('BlueTopUp অ্যাপ ইনস্টল শুরু হয়েছে!');
+                      showToast('GLOX TOPUP অ্যাপ ইনস্টল শুরু হয়েছে!');
                     }
                   }}
                   className="w-full min-h-[48px] px-4 rounded-xl bg-[#1472D6] hover:bg-[#0E5CB5] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm cursor-pointer"
                 >
                   <Smartphone className="w-4 h-4" />
-                  Install BlueTopUp App (One-Tap)
+                  Install GLOX TOPUP App (One-Tap)
                 </button>
               )}
 

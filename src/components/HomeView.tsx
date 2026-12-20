@@ -477,7 +477,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
           <div className="min-w-0">
             <p className="text-[11px] sm:text-xs font-extrabold truncate">
-              {storeSettings.androidAppTitle || 'BlueTopUp Android App'}
+              {storeSettings.androidAppTitle || 'GLOX TOPUP Android App'}
             </p>
             <p className="text-[10px] sm:text-[11px] text-[#CBE4FF] truncate">
               {storeSettings.androidAppNote ||
@@ -889,7 +889,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
           <div className="min-w-0">
             <h2 className="text-base font-extrabold text-[#0B2A4A]">
-              {storeSettings.androidAppTitle || 'BlueTopUp Android App'}
+              {storeSettings.androidAppTitle || 'GLOX TOPUP Android App'}
             </h2>
             <p className="text-xs sm:text-sm text-[#526A84] mt-0.5 leading-relaxed">
               {storeSettings.androidAppNote ||
@@ -931,7 +931,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <Smartphone className="w-4 h-4" />
               )}
               {isAppInstallable
-                ? 'Install BlueTopUp App'
+                ? 'Install GLOX TOPUP App'
                 : androidApkUrl
                   ? 'Add to Home Screen'
                   : 'Install Android App'}
@@ -1068,7 +1068,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
 
           <div className="mt-5 pt-4 border-t border-[#E3EEF9] text-center text-xs text-[#526A84]">
-            © 2026 BlueTopUp · All Rights Reserved
+            © 2026 GLOX TOPUP · All Rights Reserved
           </div>
         </div>
       </section>

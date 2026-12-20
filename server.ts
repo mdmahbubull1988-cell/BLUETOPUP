@@ -1173,7 +1173,7 @@ async function startServer() {
           redirect: 'error',
           signal: controller.signal,
           headers: {
-            'User-Agent': 'BlueTopUpStore/1.0',
+            'User-Agent': 'GloxTopUpStore/1.0',
             Accept: 'application/json',
           },
         });
@@ -1185,7 +1185,7 @@ async function startServer() {
           signal: controller.signal,
           headers: {
             'x-api-key': apiKey,
-            'User-Agent': 'BlueTopUpStore/1.0',
+            'User-Agent': 'GloxTopUpStore/1.0',
             Accept: 'application/json',
           },
         });
