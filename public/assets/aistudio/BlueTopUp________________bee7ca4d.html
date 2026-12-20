@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BlueTopUp ডিজাইন প্রিভিউ</title>
+    <meta name="claude:search" content="Static design preview of a mobile game top-up website in a light blue style: home with banner and game cards, a top-up page with diamond packages and sticky total bar, plus history and account tabs. Sample data only. Resembles a gaming recharge app.">
+    <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+    <script>
+        tailwind.config = { theme: { extend: { colors: { sky: {
+            50:'#EFF7FF',100:'#DCECFC',200:'#BBDAF8',300:'#8CC0F2',400:'#4F9DE8',
+            500:'#1E88E5',600:'#1472D6',700:'#0E5CB5',800:'#0B4A93',900:'#0A3A73' } } } } };
+    </script>
+    <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <link rel="icon" href="data:,"><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+
+    
+    
+    <style>
+:root{
+  --blue:#1472D6; --blue-2:#1E88E5; --blue-3:#0B5FC2; --navy:#0B2A4A; --muted:#6C8199;
+  --line:#D9E8F7; --soft:#EEF6FE; --nav-h:66px;
+  --shadow:0 6px 20px rgba(20,114,214,.08);
+}
+html{background:#E3EFFB;}
+body{font-family:'Hind Siliguri','Poppins',sans-serif;background:#E3EFFB;color:var(--navy);-webkit-tap-highlight-color:transparent;}
+.hidden{display:none !important;}
+.app-shell{background:linear-gradient(180deg,#E8F3FD 0%,#F3F9FE 30%,#FAFCFF 100%);box-shadow:0 0 40px rgba(20,114,214,.12);}
+
+/* ---------- AUTH ---------- */
+.auth-screen{background:linear-gradient(180deg,#DCECFC 0%,#F3F9FF 55%,#fff 100%);}
+.auth-card{background:#fff;border:1px solid var(--line);border-radius:26px;padding:28px 22px;box-shadow:0 18px 40px rgba(20,114,214,.14);}
+.seg{display:flex;background:#E6F0FB;padding:4px;border-radius:14px;}
+.seg button{border-radius:11px;color:#6C8199;font-weight:700;}
+.seg button.bg-white{background:#fff;box-shadow:0 2px 8px rgba(20,114,214,.15);color:var(--blue);}
+#auth-sec input{width:100%;background:#F5FAFF;border:1px solid var(--line);padding:13px 14px;border-radius:14px;outline:none;font-size:14px;color:var(--navy);}
+#auth-sec input:focus{border-color:var(--blue-2);background:#fff;box-shadow:0 0 0 3px rgba(30,136,229,.15);}
+#auth-sec button.bg-sky-600,#auth-sec button.bg-gray-800{border-radius:14px;color:#fff;font-weight:700;box-shadow:0 8px 18px rgba(20,114,214,.3);}
+#auth-sec button.bg-sky-600{background:linear-gradient(135deg,#2196F3,#0B63C5);}
+#auth-sec button.bg-gray-800{background:linear-gradient(135deg,#0B2A4A,#16467A);}
+
+/* ---------- HEADER / NOTICE ---------- */
+.app-header{background:rgba(255,255,255,.92);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);padding:12px 16px;border-bottom:1px solid #E3EEF9;display:flex;justify-content:space-between;align-items:center;}
+.bal-pill{background:#E4F0FD;border:1px solid #CFE3F9;color:var(--blue);font-weight:700;border-radius:12px;padding:7px 12px;font-size:14px;display:flex;align-items:center;gap:6px;}
+.avatar-btn{width:38px;height:38px;border-radius:50%;background:linear-gradient(135deg,#8CC0F2,#1E88E5);color:#fff;border:2px solid #fff;box-shadow:0 2px 8px rgba(20,114,214,.25);display:flex;align-items:center;justify-content:center;}
+.notice-bar{margin:12px 16px 0;background:#fff;border:1px solid var(--line);border-radius:14px;display:flex;align-items:center;overflow:hidden;box-shadow:var(--shadow);}
+.notice-tag{background:linear-gradient(135deg,#2196F3,#0B63C5);color:#fff;font-size:11px;font-weight:700;padding:9px 12px;display:flex;align-items:center;gap:6px;text-transform:uppercase;letter-spacing:.04em;position:relative;z-index:2;}
+#notice-text{color:var(--navy);font-size:13px;font-weight:500;}
+.notice-scroll{animation:scroll-left 15s linear infinite;display:inline-block;white-space:nowrap;}
+@keyframes scroll-left{0%{transform:translateX(100%);}100%{transform:translateX(-100%);}}
+
+/* ---------- HOME ---------- */
+.hero-title{font-size:24px;font-weight:700;color:var(--navy);line-height:1.3;}
+.hero-sub{font-size:12.5px;color:#4d6178;margin-top:6px;line-height:1.65;}
+.search-box{position:relative;margin-bottom:14px;}
+.search-box i{position:absolute;left:14px;top:50%;transform:translateY(-50%);color:#7E93A9;}
+.search-box input{width:100%;padding:11px 14px 11px 40px;border-radius:14px;border:1px solid var(--line);background:#fff;font-size:14px;box-shadow:var(--shadow);outline:none;color:var(--navy);}
+.search-box input:focus{border-color:var(--blue-2);box-shadow:0 0 0 3px rgba(30,136,229,.15);}
+.banner-wrap{border-radius:20px;overflow:hidden;height:176px;box-shadow:0 10px 24px rgba(20,114,214,.18);position:relative;background:#cfe3f9;margin-bottom:20px;}
+.sec-title{font-size:17px;font-weight:700;color:var(--navy);margin-bottom:12px;}
+.game-card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:10px 8px 9px;text-align:center;cursor:pointer;box-shadow:var(--shadow);transition:transform .2s,box-shadow .2s;}
+.game-card:hover{transform:translateY(-3px);box-shadow:0 10px 22px rgba(20,114,214,.16);}
+.game-card:active{transform:scale(.97);}
+.game-card .gimg{width:100%;aspect-ratio:1/1;border-radius:12px;overflow:hidden;background:#F1F7FD;}
+.game-card img{width:100%;height:100%;object-fit:cover;}
+.game-card p{font-size:11.5px;font-weight:600;color:var(--navy);margin-top:7px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+
+.support-cards{display:flex;justify-content:center;align-items:stretch;gap:10px;margin:0 0 22px;padding:0;flex-wrap:nowrap;}
+.support-card{display:flex;align-items:center;gap:8px;flex:1 1 0;background:#fff;border-radius:16px;padding:9px 10px;box-shadow:var(--shadow);border:1px solid var(--line);text-decoration:none;color:inherit;transition:transform .18s,box-shadow .18s;min-width:0;}
+.support-card:hover{transform:translateY(-2px);box-shadow:0 8px 20px rgba(20,114,214,.15);}
+.support-card .icon{width:40px;height:40px;min-width:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;overflow:hidden;background:var(--soft);}
+.support-card .icon svg,.support-card .icon img{width:26px;height:26px;object-fit:contain;}
+.support-card .meta{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1;}
+.support-card .label{font-size:10px;color:var(--blue);font-weight:700;white-space:nowrap;}
+.support-card .title{font-size:12px;font-weight:700;color:var(--navy);white-space:nowrap;}
+
+/* ---------- GENERIC CARDS / FORMS ---------- */
+.ui-card,#app-content .bg-white.rounded-xl,#app-content .bg-white.rounded-2xl{background:#fff;border-radius:18px;border:1px solid var(--line);box-shadow:var(--shadow);}
+#app-content .bg-gray-50.rounded-lg{background:#F4F9FE;border-color:var(--line);border-radius:14px;}
+#app-content .text-gray-800,#app-content .text-gray-700{color:var(--navy);}
+#app-content .bg-gray-100.p-1{background:#E6F0FB;border-radius:14px;}
+#app-content .bg-gray-100.p-1 > button{border-radius:11px;}
+#app-content .bg-gray-100.p-1 > button.bg-white{background:#fff;box-shadow:0 2px 8px rgba(20,114,214,.15);color:var(--blue);}
+#app-content input[type=text],#app-content input[type=number],#app-content input[type=email]{background:#F5FAFF;border:1px solid var(--line);border-radius:14px;color:var(--navy);outline:none;}
+#app-content input:focus{border-color:var(--blue-2);background:#fff;box-shadow:0 0 0 3px rgba(30,136,229,.15);}
+#app-content button.bg-sky-600{background:linear-gradient(135deg,#2196F3,#0B63C5);border-radius:14px;box-shadow:0 8px 18px rgba(20,114,214,.3);}
+.method-card{border:1px solid var(--line) !important;border-radius:16px !important;position:relative;transition:all .2s;}
+.method-card:active{transform:scale(.95);}
+#auto-payment-methods-grid .method-card::before{content:'Instant Auto Payment';position:absolute;top:6px;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:7px;font-weight:600;color:#5E7A96;background:#EAF3FC;padding:1px 6px;border-radius:6px;}
+@keyframes fadeInUp{from{opacity:0;}to{opacity:1;}}
+.animate-fade-in{animation:fadeInUp .35s ease-out forwards;}
+
+/* ---------- TOPUP PAGE ---------- */
+.back-btn{width:36px;height:36px;border-radius:12px;background:#fff;border:1px solid var(--line);color:var(--blue);display:flex;align-items:center;justify-content:center;box-shadow:var(--shadow);}
+.step-num{background:linear-gradient(135deg,#2196F3,#0B63C5);color:#fff;width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;box-shadow:0 3px 8px rgba(20,114,214,.3);}
+.step-title{font-weight:700;font-size:15px;color:var(--navy);}
+.uid-wrap{position:relative;}
+.uid-icon{position:absolute;left:13px;top:50%;transform:translateY(-50%);color:#8CC0F2;font-size:20px;}
+#game-player-id{width:100%;padding:13px 14px 13px 44px;font-weight:600;font-size:15px;letter-spacing:.03em;}
+#uidCheckBtn{margin-top:10px;text-align:center;color:#fff;font-weight:700;font-size:13.5px;padding:11px;border-radius:14px;cursor:pointer;background:linear-gradient(135deg,#4F9DE8,#1472D6);box-shadow:0 6px 14px rgba(20,114,214,.25);transition:all .3s;}
+#uidCheckBtn.bg-black{background:linear-gradient(135deg,#22A56A,#0F8A4D);box-shadow:0 6px 14px rgba(15,138,77,.3);}
+.product-card{position:relative;background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 8px 10px;display:flex;align-items:center;gap:7px;min-height:64px;cursor:pointer;transition:all .2s;box-shadow:0 2px 8px rgba(20,114,214,.05);}
+.product-card:active{transform:scale(.96);}
+.product-card .price-badge{position:absolute;top:0;right:0;background:var(--blue);color:#fff;font-size:10px;font-weight:700;padding:2px 7px;border-radius:0 13px 0 9px;}
+.product-card .prod-gem{color:#4F9DE8;font-size:17px;flex-shrink:0;}
+.product-card .prod-name{font-size:12px;font-weight:700;color:var(--navy);line-height:1.25;word-break:break-word;display:block;}
+.product-card.selected{border:1.5px solid var(--blue);background:var(--soft);box-shadow:0 0 0 3px rgba(30,136,229,.12);}
+.product-card.selected .prod-gem{color:var(--blue);}
+.product-card.selected::after{content:'\f00c';font-family:'Font Awesome 6 Free';font-weight:900;position:absolute;top:-7px;right:-6px;width:18px;height:18px;border-radius:50%;background:var(--blue);color:#fff;font-size:9px;display:flex;align-items:center;justify-content:center;border:2px solid #fff;}
+.total-bar{position:fixed;left:0;right:0;margin:0 auto;max-width:28rem;bottom:calc(var(--nav-h) + env(safe-area-inset-bottom,0px));z-index:35;background:rgba(255,255,255,.96);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-top:1px solid #E3EEF9;padding:10px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;}
+.total-label{font-size:17px;font-weight:700;color:var(--navy);white-space:nowrap;}
+.total-label b{color:var(--blue);}
+.buy-btn{flex:1;max-width:230px;background:linear-gradient(135deg,#2196F3,#0B63C5);color:#fff;font-weight:700;border-radius:14px;padding:13px 14px;box-shadow:0 8px 18px rgba(20,114,214,.35);font-size:14px;display:flex;align-items:center;justify-content:center;gap:8px;transition:transform .15s;}
+.buy-btn:active{transform:scale(.97);}
+
+/* ---------- NAV / FAB ---------- */
+.bottom-nav{height:calc(var(--nav-h) + env(safe-area-inset-bottom,0px));padding:0 18px env(safe-area-inset-bottom,0px);background:#fff;border-top:1px solid #E3EEF9;box-shadow:0 -6px 24px rgba(20,114,214,.08);border-radius:22px 22px 0 0;display:flex;align-items:center;}
+.bottom-nav > div{width:100%;}
+.nav-item{color:#8DA2B8;transition:color .2s;}
+.active-tab{color:var(--blue) !important;}
+.add-money-btn{width:48px;height:48px;border-radius:16px;background:linear-gradient(135deg,#2196F3,#0B63C5);color:#fff;box-shadow:0 8px 18px rgba(20,114,214,.35);display:flex;align-items:center;justify-content:center;transition:transform .15s;}
+.add-money-btn:active{transform:scale(.9);}
+#fab-toggler{background:linear-gradient(135deg,#2196F3,#0B63C5);}
+#fab-help-text{background:var(--blue);}
+#fab-container.is-open #fab-toggler{background:#0B2A4A;}
+#fab-container.is-open #fab-icon-open{transform:rotate(-180deg) scale(0);opacity:0;}
+#fab-container.is-open #fab-icon-close{transform:scale(1) rotate(0);opacity:1;}
+#fab-container.is-open #fab-options{transform:translateY(0);opacity:1;pointer-events:auto;}
+#app-content:has(#topup-sec:not(.hidden)) #fab-container{bottom:9.5rem;}
+
+    </style>
+</head>
+<body class="select-none">
+
+<!-- AUTH SECTION -->
+<section id="auth-sec" class="auth-screen min-h-screen flex flex-col items-center justify-center p-6 z-50 fixed inset-0">
+    <div class="auth-card w-full max-w-sm">
+        <div class="text-center mb-6">
+            <img id="auth-logo-img" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Ccircle cx='24' cy='24' r='22' fill='%23E4F0FD'/%3E%3Crect x='12' y='16' width='24' height='16' rx='4' fill='%231472D6'/%3E%3C/svg%3E" class="h-16 mx-auto mb-3 object-contain">
+            <p class="text-sm" style="color:var(--muted)">Best TopUp Service in BD</p>
+        </div>
+
+        <div class="seg mb-6">
+            <button onclick="toggleAuth('login')" id="btn-login-view" class="w-1/2 py-2 font-bold text-sm bg-white shadow text-sky-600 transition">Login</button>
+            <button onclick="toggleAuth('register')" id="btn-reg-view" class="w-1/2 py-2 font-bold text-sm text-gray-500 transition">Register</button>
+        </div>
+
+        <div id="login-form">
+            <input type="email" id="login-email" placeholder="Email Address" class="mb-3">
+            <input type="password" id="login-pass" placeholder="Password" class="mb-4">
+            <button onclick="handleLogin()" class="w-full bg-sky-600 text-white py-3 font-bold transition">LOG IN</button>
+        </div>
+
+        <div id="register-form" class="hidden">
+            <input type="text" id="reg-name" placeholder="Full Name" class="mb-3">
+            <input type="email" id="reg-email" placeholder="Email Address" class="mb-3">
+            <input type="number" id="reg-phone" placeholder="Phone Number" class="mb-3">
+            <input type="password" id="reg-pass" placeholder="Password (6+ chars)" class="mb-4">
+            <button onclick="handleRegister()" class="w-full bg-gray-800 text-white py-3 font-bold transition">CREATE ACCOUNT</button>
+        </div>
+    </div>
+</section>
+
+<!-- APP CONTENT -->
+<div id="app-content" class="app-shell hidden relative max-w-md mx-auto min-h-screen">
+    <!-- Header -->
+    <header class="app-header sticky top-0 z-40">
+        <div class="flex items-center gap-2">
+            <img id="header-logo-img" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Ccircle cx='24' cy='24' r='22' fill='%23E4F0FD'/%3E%3Crect x='12' y='16' width='24' height='16' rx='4' fill='%231472D6'/%3E%3C/svg%3E" class="h-8 object-contain">
+        </div>
+        <div class="flex items-center gap-2">
+            <div class="bal-pill"><i class="fas fa-wallet"></i> ৳ <span id="header-balance">0</span></div>
+            <button onclick="showSec('account')" class="avatar-btn"><i class="fas fa-user"></i></button>
+        </div>
+    </header>
+
+    <!-- Notice Section -->
+    <div class="notice-bar">
+        <div class="notice-tag"><i class="fas fa-bullhorn"></i> Notice</div>
+        <div class="flex-1 overflow-hidden relative">
+            <div id="notice-text" class="notice-scroll pl-4">স্বাগতম আমাদের অ্যাপে...</div>
+        </div>
+    </div>
+
+    <!-- Main Container -->
+    <main class="px-4 pt-4 relative pb-28">
+        
+        <!-- HOME SECTION -->
+        <section id="home-sec" class="animate-fade-in">
+            <!-- Hero -->
+            <div class="text-center pb-4 px-1">
+                <h1 class="hero-title">গেমিং টপ-আপ এখন আরও সহজ!</h1>
+                <p class="hero-sub">ডায়মন্ড, উইকলি মেম্বারশিপ এবং অন্যান্য টপ-আপ সহজে অর্ডার করুন।<br>Instant Delivery • 24/7 Support</p>
+            </div>
+            <div class="search-box">
+                <i class="fas fa-search"></i>
+                <input type="text" id="game-search" placeholder="Search game, UID, top-up..." oninput="filterGames(this.value)">
+            </div>
+
+            <!-- Dynamic Slider -->
+            <div id="banner-container" class="banner-wrap">
+                <div id="slider-wrapper" class="flex h-full w-full transition-transform duration-500 ease-out">
+                    <img src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Ccircle cx='24' cy='24' r='22' fill='%23E4F0FD'/%3E%3Crect x='12' y='16' width='24' height='16' rx='4' fill='%231472D6'/%3E%3C/svg%3E" class="w-full h-full object-cover flex-shrink-0">
+                </div>
+                <div id="slider-dots" class="absolute bottom-3 left-0 right-0 flex justify-center gap-2 z-10"></div>
+            </div>
+
+            <!-- === REPLACED SECTION: CONTACT & APP GRID === -->
+            <div class="support-cards">
+                <!-- WhatsApp Button -->
+                <a id="home-whatsapp" class="support-card" href="#" target="_blank">
+                    <div class="icon">
+                        <svg width="28" height="28" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-label="WhatsApp" role="img">
+                            <path fill="#25D366" d="M12 2C6.48 2 2 6.48 2 12c0 1.99.52 3.84 1.42 5.45L2 22l4.87-1.37C8.16 21.48 10 22 12 22c5.52 0 10-4.48 10-10S17.52 2 12 2z"/>
+                            <path fill="#FFF" d="M17.6 14.1c-.3-.15-1.78-.87-2.05-.97-.27-.1-.47-.15-.67.15-.2.3-.77.98-.95 1.18-.18.2-.36.22-.66.07-.3-.15-1.26-.47-2.38-1.45-1.05-.93-1.48-1.83-1.66-2.09-.18-.26-.02-.4.12-.53.13-.12.3-.32.45-.48.15-.17.2-.3.3-.5.09-.2.04-.36-.02-.5-.06-.14-.66-1.6-.9-2.21-.24-.62-.48-.54-.67-.55l-.57-.01c-.18 0-.48.07-.73.35s-1.02 1.02-1.02 2.49c0 1.47 1.05 2.88 1.2 3.09.15.2 2.09 3.17 5.06 4.48.69.31 1.28.49 1.7.63.71.23 1.36.19 1.87.12.57-.08 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.42-.08-.13-.27-.2-.56-.34z"/>
+                        </svg>
+                    </div>
+                    <div class="meta">
+                        <div class="label">WhatsApp</div>
+                        <div class="title">Support</div>
+                    </div>
+                </a>
+                
+                <!-- Telegram Button -->
+                <a id="home-telegram" class="support-card" href="#" target="_blank">
+                    <div class="icon">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="25" height="26">
+                            <circle cx="120" cy="120" r="120" fill="#37AEE2"/>
+                            <path d="M98 175c-3.8 0-3.2-1.4-4.5-5l-11-36 89-53" fill="#c8daea"/>
+                            <path d="M98 175c3 0 4.3-1.4 6-3l16-15-20-12" fill="#a9c9dd"/>
+                            <path d="M100 145l48 35c5.5 3 9.5 1.5 11-5l20-93c2-8-3-11-8-9l-117 45c-8 3-8 7-1.5 9l30 9 69-44c3.3-2 6.3-1 3 1.5l-56 53z" fill="#fff"/>
+                        </svg>
+                    </div>
+                    <div class="meta">
+                        <div class="label">Telegram</div>
+                        <div class="title">Channel</div>
+                    </div>
+                </a>
+                
+                <!-- App Download Button -->
+                <a id="home-app-dl" class="support-card" href="#" download>
+                    <div class="icon">
+                        <img src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Ccircle cx='24' cy='24' r='22' fill='%23E4F0FD'/%3E%3Crect x='12' y='16' width='24' height='16' rx='4' fill='%231472D6'/%3E%3C/svg%3E" alt="App Logo">
+                    </div>
+                    <div class="meta">
+                        <div class="label">Download</div>
+                        <div class="title">App</div>
+                    </div>
+                </a>
+            </div>
+            <!-- ============================================= -->
+
+            <!-- Main container for categorized games -->
+            <div id="services-list" class="space-y-6 mb-8">
+                <div class="col-span-3 text-center py-10"><i class="fas fa-spinner fa-spin text-sky-500"></i> Loading Games...</div>
+            </div>
+
+            <!-- LATEST 5 ORDERS -->
+            <div class="mt-8 mb-6">
+                <h3 class="sec-title">Latest 5 Orders</h3>
+                <div id="latest-orders-list" class="space-y-3 px-1">
+                    <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-100 flex items-center justify-between animate-pulse">
+                        <div class="flex items-center gap-3">
+                            <div class="w-10 h-10 bg-gray-200 rounded-full"></div>
+                            <div>
+                                <div class="h-4 bg-gray-200 rounded w-24 mb-2"></div>
+                                <div class="h-3 bg-gray-200 rounded w-32"></div>
+                            </div>
+                        </div>
+                        <div class="h-6 bg-gray-200 rounded-full w-20"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Promotional Banner -->
+            <div id="promo-banner-container" class="mt-8 mb-6 px-1 hidden">
+                <a id="promo-banner-link" href="#" target="_blank">
+                    <img id="promo-banner-img" src="" class="w-full rounded-xl shadow-md object-cover">
+                </a>
+            </div>
+            
+            <!-- === NEW WHITE FOOTER SECTION (REPLACES THE OLD BLUE ONE) === -->
+            <div class="mt-8 bg-white p-4 rounded-xl shadow-sm border border-gray-100">
+                <div class="text-center mb-5">
+                    <img id="about-logo-img" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Ccircle cx='24' cy='24' r='22' fill='%23E4F0FD'/%3E%3Crect x='12' y='16' width='24' height='16' rx='4' fill='%231472D6'/%3E%3C/svg%3E" class="h-10 mx-auto object-contain mb-2">
+                    <h2 id="about-site-name" class="text-lg font-bold text-gray-800">Iasan TopUp</h2>
+                    <p class="text-sm text-gray-500 mt-1">Free Fire Diamond TopUp<br>Largest TopUp Site In Bangladesh</p>
+                </div>
+
+                <p class="text-xs text-center text-gray-600 mb-5 px-2 leading-relaxed">
+                    <b>নোটিশ:</b> যেকোন অর্ডার জনিত সমস্যায় মেসেজারে অর্ডারের স্ক্রিনশট এবং পেমেন্টের ট্রানজেকশন আইডি লিখে মেসেজ দিন। ১৮ বছরের নিচে অভিভাবকের অনুমতি ছাড়া অর্ডার করা সম্পূর্ণভাবে নিষিদ্ধ।
+                </p>
+
+                <div class="grid grid-cols-2 gap-3 mb-6">
+                    <a id="about-facebook" href="#" target="_blank" class="flex items-center justify-center gap-2 bg-gray-50 p-3 rounded-lg border border-gray-200 hover:bg-gray-100 transition no-underline">
+                        <i class="fab fa-facebook-f text-lg text-[#1877F2]"></i> <span class="font-semibold text-sm text-gray-700">Facebook</span>
+                    </a>
+                    <a id="about-youtube" href="#" target="_blank" class="flex items-center justify-center gap-2 bg-gray-50 p-3 rounded-lg border border-gray-200 hover:bg-gray-100 transition no-underline">
+                        <i class="fab fa-youtube text-lg text-[#FF0000]"></i> <span class="font-semibold text-sm text-gray-700">YouTube</span>
+                    </a>
+                    <a id="about-telegram" href="#" target="_blank" class="flex items-center justify-center gap-2 bg-gray-50 p-3 rounded-lg border border-gray-200 hover:bg-gray-100 transition no-underline">
+                        <i class="fab fa-telegram-plane text-lg text-[#0088cc]"></i> <span class="font-semibold text-sm text-gray-700">Telegram</span>
+                    </a>
+                    <a id="about-whatsapp" href="#" target="_blank" class="flex items-center justify-center gap-2 bg-gray-50 p-3 rounded-lg border border-gray-200 hover:bg-gray-100 transition no-underline">
+                        <i class="fab fa-whatsapp text-lg text-[#25D366]"></i> <span class="font-semibold text-sm text-gray-700">WhatsApp</span>
+                    </a>
+                </div>
+                
+                <h3 class="font-bold text-gray-800 text-base text-center mb-4">Contact Us</h3>
+                <div class="space-y-3">
+                    <a id="contact-whatsapp" href="#" class="block bg-gray-50 p-3 rounded-lg border border-gray-200 hover:bg-gray-100 transition no-underline">
+                         <div class="flex items-center justify-between">
+                            <div class="flex items-center gap-2">
+                                <i class="fab fa-whatsapp text-green-500"></i>
+                                <span class="font-semibold text-sm text-gray-700">Whatsapp HelpLine</span>
+                            </div>
+                            <span class="text-xs text-gray-500">সকাল ৮টা থেকে রাত ১২টা</span>
+                        </div>
+                    </a>
+                    <a id="contact-telegram" href="#" class="block bg-gray-50 p-3 rounded-lg border border-gray-200 hover:bg-gray-100 transition no-underline">
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center gap-2">
+                                <i class="fab fa-telegram-plane text-sky-500"></i>
+                                <span class="font-semibold text-sm text-gray-700">Telegram HelpLine</span>
+                            </div>
+                            <span class="text-xs text-gray-500">সকাল ৮টা থেকে রাত ১২টা</span>
+                        </div>
+                    </a>
+                    <a id="contact-facebook" href="#" class="block bg-gray-50 p-3 rounded-lg border border-gray-200 hover:bg-gray-100 transition no-underline">
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center gap-2">
+                                <i class="fab fa-facebook-f text-blue-600"></i>
+                                <span class="font-semibold text-sm text-gray-700">Facebook  HelpLine </span>
+                            </div>
+                            <span class="text-xs text-gray-500"> সকাল ৮টা থেকে রাত ১২টা</span>
+                        </div>
+                    </a>
+                </div>
+
+                <div class="text-center border-t border-gray-200 pt-4 mt-6">
+                    <p class="text-xs text-gray-500">
+                        © 2026 Iasan TopUp | All Rights Reserved | Developed By 
+                        <a href="https://developeriasan.xyz" target="_blank" id="developer-credit" class="font-extrabold text-sky-600 no-underline hover:underline text-lg">Developer Iasan</a>
+                    </p>
+                </div>
+            </div>
+            <!-- ================================================================= -->
+
+        </section>
+
+        <!-- TOPUP INTERFACE SECTION -->
+        <section id="topup-sec" class="hidden animate-fade-in pb-40">
+            <div class="flex items-center gap-3 mb-4">
+                <button onclick="showSec('home')" class="back-btn"><i class="fas fa-arrow-left"></i></button>
+                <h2 class="text-lg font-bold" id="topup-game-title">Game Name</h2>
+            </div>
+
+            <div class="ui-card p-3 flex items-center gap-4 mb-4">
+                <img id="topup-game-img" src="" class="w-16 h-16 rounded-2xl object-cover shadow-sm">
+                <div>
+                    <h3 class="font-bold text-base" id="topup-sub-title">FF UID TOPUP (BD)</h3>
+                    <p class="text-xs font-medium" style="color:var(--muted)">Instant Delivery • 24/7 Support</p>
+                </div>
+            </div>
+
+            <div class="ui-card p-4 mb-4">
+                <div id="player-id-section">
+                    <div class="flex items-center gap-2 mb-3">
+                        <span class="step-num">1</span>
+                        <h3 class="step-title">Player ID (UID)</h3>
+                    </div>
+                    <div class="uid-wrap">
+                        <i class="fas fa-user-circle uid-icon"></i>
+                        <input type="number" id="game-player-id" placeholder="Enter Player ID / UID">
+                    </div>
+                    <div id="uidCheckBtn" onclick="uidCheck()" class="bg-gradient-to-r from-blue-400 to-teal-400">
+                        Check to Player Name
+                    </div>
+                </div>
+            </div>
+
+            <div class="ui-card p-4 mb-4">
+                <div class="flex items-center gap-2 mb-4">
+                    <span class="step-num">2</span>
+                    <h3 class="step-title">Select Recharge Package</h3>
+                </div>
+
+                <div id="product-loader" class="text-center py-10 hidden">
+                    <i class="fas fa-spinner fa-spin text-sky-500 text-2xl"></i>
+                </div>
+
+                <div id="products-grid" class="grid grid-cols-3 gap-3">
+                    <!-- Products will be injected via JS -->
+                </div>
+            </div>
+
+            <div id="game-rules-box" class="bg-blue-50 border border-blue-200 p-4 rounded-2xl mb-6 hidden">
+                <div class="flex items-center gap-2 mb-2">
+                    <i class="fas fa-info-circle text-blue-600"></i>
+                    <h3 class="font-bold text-blue-700 text-sm">Important Rules</h3>
+                </div>
+                <p id="game-rules-text" class="text-xs text-blue-800 leading-relaxed font-medium">
+                    <!-- Rules text will appear here -->
+                </p>
+            </div>
+
+            <!-- Sticky total bar -->
+            <div class="total-bar">
+                <div class="total-label">Total: <b>৳<span id="total-price">0</span></b></div>
+                <button onclick="processOrder()" class="buy-btn"><i class="fas fa-gem"></i> BUY NOW / TOP-UP</button>
+            </div>
+        </section>
+
+        <!-- ADD MONEY SECTION -->
+        <section id="addmoney-sec" class="hidden animate-fade-in">
+            <h2 class="font-bold text-xl text-gray-800 mb-4 px-2">Add Money</h2>
+            
+            <!-- ✅ নতুন কন্টেইনার: অটো পেমেন্ট চালু থাকলে এটি দেখা যাবে -->
+            <div id="auto-payment-view" class="hidden">
+                 <div class="flex bg-gray-100 p-1 rounded-lg mb-6">
+                    <button class="w-full py-2 rounded-md font-bold text-sm bg-white shadow text-sky-600 transition">Automatic Payment</button>
+                </div>
+                
+                <div id="auto-payment-methods-grid" class="grid grid-cols-3 gap-3 mb-6">
+                     <div onclick="showAutoPaymentForm('bKash', 'https://i.ibb.co.com/9kCCTNsx/1656227518bkash-logo-png.png')" 
+                         class="bg-white p-3 rounded-xl shadow-sm flex flex-col items-center justify-center cursor-pointer method-card h-28">
+                        <img src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Ccircle cx='24' cy='24' r='22' fill='%23E4F0FD'/%3E%3Crect x='12' y='16' width='24' height='16' rx='4' fill='%231472D6'/%3E%3C/svg%3E" class="w-12 h-12 object-contain mb-2">
+                        <span class="text-xs font-bold text-gray-600">bKash</span>
+                    </div>
+                    <div onclick="showAutoPaymentForm('Nagad', 'https://i.ibb.co.com/VcqJTvpn/Nagad-Logo-horizontally-og.png')" 
+                         class="bg-white p-3 rounded-xl shadow-sm flex flex-col items-center justify-center cursor-pointer method-card h-28">
+                        <img src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Ccircle cx='24' cy='24' r='22' fill='%23E4F0FD'/%3E%3Crect x='12' y='16' width='24' height='16' rx='4' fill='%231472D6'/%3E%3C/svg%3E" class="w-16 h-12 object-contain mb-2">
+                        <span class="text-xs font-bold text-gray-600">Nagad</span>
+                    </div>
+                    <div onclick="showAutoPaymentForm('Rocket', 'https://i.ibb.co.com/wFZkNM48/rocket-color-logo-mobile-banking-icon-free-png.png')" 
+                         class="bg-white p-3 rounded-xl shadow-sm flex flex-col items-center justify-center cursor-pointer method-card h-28">
+                        <img src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Ccircle cx='24' cy='24' r='22' fill='%23E4F0FD'/%3E%3Crect x='12' y='16' width='24' height='16' rx='4' fill='%231472D6'/%3E%3C/svg%3E" class="w-10 h-12 object-contain mb-2">
+                        <span class="text-xs font-bold text-gray-600">Rocket</span>
+                    </div>
+                </div>
+
+                <div id="auto-payment-form-container" class="hidden bg-white p-5 rounded-2xl shadow-lg border border-gray-100">
+                    <div class="flex justify-between items-center mb-4">
+                        <div class="flex items-center gap-2">
+                            <img id="auto-form-logo" src="" class="w-8 h-8 object-contain">
+                            <h3 id="auto-form-method-name" class="font-bold text-lg text-gray-800">Method</h3>
+                        </div>
+                        <button onclick="resetAutoAddMoney()" class="text-gray-400 hover:text-red-500"><i class="fas fa-times"></i></button>
+                    </div>
+                    
+                    <div class="bg-gray-50 p-3 rounded-lg border border-gray-200 mb-4 flex justify-between items-center">
+                        <div>
+                            <p class="text-[10px] text-gray-500">Send Money (Personal)</p>
+                            <p id="auto-admin-number" class="font-mono font-bold text-lg tracking-wider text-gray-700">Loading...</p>
+                        </div>
+                        <button onclick="copyAutoNumber()" class="bg-white p-2 rounded shadow-sm text-sky-600"><i class="far fa-copy"></i></button>
+                    </div>
+
+                    <div class="space-y-4">
+                        <input type="text" id="auto-dep-trx" placeholder="Transaction ID" class="w-full bg-gray-50 border border-gray-200 p-3 rounded-lg font-bold uppercase focus:outline-none focus:border-sky-500">
+                        <button onclick="verifyAutoPayment()" class="w-full bg-sky-600 text-white py-3 rounded-lg font-bold shadow-lg hover:bg-sky-700 transition">Verify Payment</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ✅ পুরাতন কন্টেইনার: অটো পেমেন্ট বন্ধ থাকলে এটি দেখা যাবে -->
+            <div id="manual-payment-view" class="hidden">
+                <div class="flex bg-gray-100 p-1 rounded-lg mb-6">
+                    <button onclick="toggleAddMoneyView('form')" id="btn-addmoney-view" class="w-1/2 py-2 rounded-md font-bold text-sm bg-white shadow text-sky-600 transition">Add Money</button>
+                    <button onclick="toggleAddMoneyView('history')" id="btn-history-view" class="w-1/2 py-2 rounded-md font-bold text-sm text-gray-500 transition">Deposit History</button>
+                </div>
+
+                <div id="add-money-content">
+                    <div id="payment-methods-grid" class="grid grid-cols-3 gap-3 mb-6">
+                        <div onclick="showPaymentForm('bKash', 'https://i.ibb.co.com/9kCCTNsx/1656227518bkash-logo-png.png', '#e2136e')" 
+                            class="bg-white p-3 rounded-xl shadow-sm flex flex-col items-center justify-center cursor-pointer method-card h-28">
+                            <img src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Ccircle cx='24' cy='24' r='22' fill='%23E4F0FD'/%3E%3Crect x='12' y='16' width='24' height='16' rx='4' fill='%231472D6'/%3E%3C/svg%3E" class="w-12 h-12 object-contain mb-2">
+                            <span class="text-xs font-bold text-gray-600">bKash</span>
+                        </div>
+                        <div onclick="showPaymentForm('Nagad', 'https://i.ibb.co.com/VcqJTvpn/Nagad-Logo-horizontally-og.png', '#f7941d')" 
+                            class="bg-white p-3 rounded-xl shadow-sm flex flex-col items-center justify-center cursor-pointer method-card h-28">
+                            <img src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Ccircle cx='24' cy='24' r='22' fill='%23E4F0FD'/%3E%3Crect x='12' y='16' width='24' height='16' rx='4' fill='%231472D6'/%3E%3C/svg%3E" class="w-16 h-12 object-contain mb-2">
+                            <span class="text-xs font-bold text-gray-600">Nagad</span>
+                        </div>
+                        <div onclick="showPaymentForm('Rocket', 'https://i.ibb.co.com/wFZkNM48/rocket-color-logo-mobile-banking-icon-free-png.png', '#8c3494')" 
+                            class="bg-white p-3 rounded-xl shadow-sm flex flex-col items-center justify-center cursor-pointer method-card h-28">
+                            <img src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Ccircle cx='24' cy='24' r='22' fill='%23E4F0FD'/%3E%3Crect x='12' y='16' width='24' height='16' rx='4' fill='%231472D6'/%3E%3C/svg%3E" class="w-10 h-12 object-contain mb-2">
+                            <span class="text-xs font-bold text-gray-600">Rocket</span>
+                        </div>
+                    </div>
+
+                    <div id="payment-form-container" class="hidden bg-white p-5 rounded-2xl shadow-lg border border-gray-100">
+                        <div class="flex justify-between items-center mb-4">
+                            <div class="flex items-center gap-2">
+                                <img id="form-logo" src="" class="w-8 h-8 object-contain">
+                                <h3 id="form-method-name" class="font-bold text-lg text-gray-800">Method</h3>
+                            </div>
+                            <button onclick="resetAddMoney()" class="text-gray-400 hover:text-red-500"><i class="fas fa-times"></i></button>
+                        </div>
+                        
+                        <div class="bg-gray-50 p-3 rounded-lg border border-gray-200 mb-4 flex justify-between items-center">
+                            <div>
+                                <p class="text-[10px] text-gray-500">Send Money (Personal)</p>
+                                <p id="admin-number" class="font-mono font-bold text-lg tracking-wider text-gray-700">Loading...</p>
+                            </div>
+                            <button onclick="copyNumber()" class="bg-white p-2 rounded shadow-sm text-sky-600"><i class="far fa-copy"></i></button>
+                        </div>
+
+                        <div class="space-y-4">
+                            <input type="number" id="dep-amount" placeholder="Amount" class="w-full bg-gray-50 border border-gray-200 p-3 rounded-lg font-bold focus:outline-none focus:border-sky-500">
+                            <input type="text" id="dep-trx" placeholder="Transaction ID" class="w-full bg-gray-50 border border-gray-200 p-3 rounded-lg font-bold uppercase focus:outline-none focus:border-sky-500">
+                            <button onclick="submitDeposit()" class="w-full bg-sky-600 text-white py-3 rounded-lg font-bold shadow-lg hover:bg-sky-700 transition">Verify & Add Money</button>
+                        </div>
+                    </div>
+                </div>
+                
+                <div id="deposit-history-content" class="hidden">
+                    <div id="deposit-history-list" class="space-y-3 px-1">
+                        <!-- Deposit history will be injected here by JS -->
+                    </div>
+                </div>
+            </div>
+
+        </section>
+
+        <!-- TUTORIAL SECTION -->
+        <section id="tutorial-sec" class="hidden animate-fade-in pb-20">
+            <div class="px-5 pt-6 mb-4">
+                <h2 class="text-2xl font-bold text-gray-800">Tutorials</h2>
+            </div>
+            <div id="tutorial-list-container" class="space-y-6"></div>
+        </section>
+
+        <!-- ACCOUNT SECTION -->
+        <section id="account-sec" class="hidden animate-fade-in">
+            <div class="bg-white p-6 rounded-xl shadow-sm mb-4 text-center border border-gray-100">
+                <div class="w-20 h-20 bg-sky-50 rounded-full mx-auto flex items-center justify-center text-sky-500 text-3xl mb-3 shadow-inner">
+                    <i class="fas fa-user-circle text-5xl"></i>
+                </div>
+                
+                <h2 id="profile-name" class="font-bold text-xl text-gray-800">User Name</h2>
+                <p id="profile-email" class="text-xs text-gray-500 mb-6 font-mono">user@email.com</p>
+
+                <div class="grid grid-cols-3 gap-3">
+                    <div class="bg-sky-50 p-3 rounded-2xl border border-sky-100 flex flex-col items-center justify-center">
+                        <div class="w-8 h-8 rounded-full bg-sky-100 flex items-center justify-center text-sky-600 mb-1">
+                            <i class="fas fa-wallet text-sm"></i>
+                        </div>
+                        <p class="text-[10px] text-gray-500 font-bold uppercase tracking-wider">Balance</p>
+                        <p class="text-sm font-extrabold text-sky-600">৳ <span id="profile-balance">0</span></p>
+                    </div>
+
+                    <div class="bg-blue-50 p-3 rounded-2xl border border-blue-100 flex flex-col items-center justify-center">
+                        <div class="w-8 h-8 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 mb-1">
+                            <i class="fas fa-shopping-bag text-sm"></i>
+                        </div>
+                        <p class="text-[10px] text-gray-500 font-bold uppercase tracking-wider">Orders</p>
+                        <p class="text-sm font-extrabold text-blue-600" id="profile-total-orders">0</p>
+                    </div>
+
+                    <div class="bg-purple-50 p-3 rounded-2xl border border-purple-100 flex flex-col items-center justify-center">
+                        <div class="w-8 h-8 rounded-full bg-purple-100 flex items-center justify-center text-purple-600 mb-1">
+                            <i class="fas fa-coins text-sm"></i>
+                        </div>
+                        <p class="text-[10px] text-gray-500 font-bold uppercase tracking-wider">Spent</p>
+                        <p class="text-sm font-extrabold text-purple-600">৳ <span id="profile-total-spent">0</span></p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-xl shadow-sm overflow-hidden border border-gray-100">
+                <button onclick="showSec('history')" class="w-full flex items-center justify-between p-4 border-b border-gray-100 hover:bg-gray-50 transition">
+                    <div class="flex items-center gap-3">
+                        <div class="w-8 h-8 rounded-lg bg-blue-50 flex items-center justify-center text-blue-500"><i class="fas fa-history"></i></div>
+                        <span class="text-sm font-semibold text-gray-700">Order History</span>
+                    </div>
+                    <i class="fas fa-chevron-right text-gray-300 text-xs"></i>
+                </button>
+                
+                <button onclick="showSec('addmoney')" class="w-full flex items-center justify-between p-4 border-b border-gray-100 hover:bg-gray-50 transition">
+                    <div class="flex items-center gap-3">
+                        <div class="w-8 h-8 rounded-lg bg-green-50 flex items-center justify-center text-green-500"><i class="fas fa-plus-circle"></i></div>
+                        <span class="text-sm font-semibold text-gray-700">Add Money</span>
+                    </div>
+                    <i class="fas fa-chevron-right text-gray-300 text-xs"></i>
+                </button>
+
+                <button onclick="handleLogout()" class="w-full flex items-center justify-between p-4 hover:bg-red-50 text-red-500 transition group">
+                    <div class="flex items-center gap-3">
+                        <div class="w-8 h-8 rounded-lg bg-red-50 flex items-center justify-center group-hover:bg-red-200 transition"><i class="fas fa-sign-out-alt"></i></div>
+                        <span class="text-sm font-bold">Log Out</span>
+                    </div>
+                </button>
+            </div>
+        </section>
+
+        <!-- HISTORY SECTION -->
+        <section id="history-sec" class="hidden animate-fade-in pb-24">
+            <div class="px-4 pt-4 mb-2">
+                <h2 class="text-xl font-bold text-gray-800 border-l-4 border-sky-500 pl-2">Order History</h2>
+            </div>
+            <div id="history-list" class="px-4">
+                <!-- History Cards will be injected here -->
+            </div>
+        </section>
+
+    </main>
+    
+    <!-- --- Floating Action Button (FAB) --- -->
+    <div id="fab-container" class="fixed bottom-20 right-4 z-50">
+        <div class="flex items-center gap-2">
+            <div id="fab-help-text" class="bg-red-500 text-white text-xs font-semibold px-2 py-1.5 rounded-lg shadow-md transition-opacity duration-300">
+                সাহায্য লাগবে ?
+            </div>
+            
+            <div class="relative flex flex-col items-center">
+                <div id="fab-options" class="absolute bottom-14 space-y-1.5 transition-all duration-300 ease-out transform translate-y-4 opacity-0 pointer-events-none">
+                     <a id="link-whatsapp" href="#" target="_blank" class="flex items-center justify-center w-10 h-10 bg-white rounded-full shadow-lg hover:bg-gray-100 no-underline">
+                        <i class="fab fa-whatsapp text-xl text-[#25D366]"></i>
+                    </a>
+                     <a id="link-telegram" href="#" target="_blank" class="flex items-center justify-center w-10 h-10 bg-white rounded-full shadow-lg hover:bg-gray-100 no-underline">
+                        <i class="fab fa-telegram-plane text-xl text-[#0088cc]"></i>
+                    </a>
+                </div>
+                <button id="fab-toggler" onclick="toggleFabMenu()" class="relative w-12 h-12 bg-red-500 rounded-full flex items-center justify-center text-white text-xl shadow-xl transition-all duration-300 ease-in-out hover:bg-red-600 focus:outline-none">
+                    <i id="fab-icon-open" class="fas fa-phone-alt transition-all duration-300 transform"></i>
+                    <i id="fab-icon-close" class="fas fa-times absolute transition-all duration-300 transform scale-0 opacity-0 -rotate-180"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bottom Navigation -->
+    <nav class="bottom-nav fixed bottom-0 left-0 right-0 w-full max-w-md mx-auto z-40">
+        <div class="flex justify-between items-center">
+            <button onclick="showSec('home')" class="nav-item flex flex-col items-center active-tab" id="nav-home">
+                <i class="fas fa-home text-xl"></i><span class="text-[10px] mt-1 font-medium">Home</span>
+            </button>
+            <button onclick="showSec('tutorial')" class="nav-item flex flex-col items-center" id="nav-tutorial">
+                <i class="fab fa-youtube text-xl"></i><span class="text-[10px] mt-1 font-medium">Tutorial</span>
+            </button>
+
+            <button onclick="showSec('addmoney')" class="add-money-btn">
+                <i class="fas fa-plus text-xl"></i>
+            </button>
+
+            <button onclick="showSec('history')" class="nav-item flex flex-col items-center" id="nav-history">
+                <i class="fas fa-history text-xl"></i><span class="text-[10px] mt-1 font-medium">History</span>
+            </button>
+            <button onclick="showSec('account')" class="nav-item flex flex-col items-center" id="nav-account">
+                <i class="fas fa-user text-xl"></i><span class="text-[10px] mt-1 font-medium">Account</span>
+            </button>
+        </div>
+    </nav>
+
+</div>
+
+
+
+<!-- Security Script to check for developer credit tampering -->
+
+
+<script>
+function art(t,c1,c2){ return 'data:image/svg+xml;utf8,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs><rect width="200" height="200" fill="url(#g)"/><text x="100" y="118" font-size="64" font-weight="700" text-anchor="middle" fill="#fff" font-family="Arial">${t}</text></svg>`); }
+function banner(t,c1,c2){ return 'data:image/svg+xml;utf8,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 300"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs><rect width="600" height="300" fill="url(#g)"/><text x="40" y="130" font-size="44" font-weight="700" fill="#fff" font-family="Arial">${t}</text><text x="40" y="185" font-size="26" fill="#cfe8ff" font-family="Arial">Instant Delivery • 24/7</text><rect x="40" y="215" rx="14" width="190" height="46" fill="#1E88E5" stroke="#8CC0F2"/><text x="135" y="246" font-size="22" font-weight="700" fill="#fff" text-anchor="middle" font-family="Arial">Top-Up Now</text></svg>`); }
+const logo = 'data:image/svg+xml;utf8,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 60"><polygon points="22,12 42,12 52,26 32,50 12,26" fill="#4F9DE8"/><text x="64" y="40" font-size="30" font-weight="800" fill="#0B4A93" font-family="Arial">BLUE<tspan fill="#1E88E5">TOPUP</tspan></text></svg>`);
+['auth-logo-img','header-logo-img','about-logo-img'].forEach(i=>document.getElementById(i).src=logo);
+document.getElementById('auth-sec').classList.add('hidden');
+document.getElementById('app-content').classList.remove('hidden');
+document.getElementById('header-balance').innerText='5,200';
+document.getElementById('notice-text').innerText='স্বাগতম BlueTopUp-এ! সব টপ-আপে পাচ্ছেন ইনস্ট্যান্ট ডেলিভারি ও ২৪/৭ সাপোর্ট।';
+document.getElementById('profile-name').innerText='Rahim Uddin';
+document.getElementById('profile-email').innerText='rahim@email.com';
+document.getElementById('profile-balance').innerText='5,200';
+document.getElementById('profile-total-orders').innerText='18';
+document.getElementById('profile-total-spent').innerText='3,450';
+
+const games = {
+ 'Free Fire': [['FF UID Topup','FF','#1E88E5','#0B4A93','uid'],['Weekly Membership','WM','#F59E0B','#D97706','uid'],['FF Level Up Pass','LP','#6366F1','#4338CA','uid']],
+ 'Vouchers': [['UniPin Voucher','UP','#0EA5E9','#0369A1','code'],['Monthly Membership','MM','#F97316','#C2410C','uid'],['In-Game Airdrop','AD','#14B8A6','#0F766E','uid']]
+};
+const gamesData = {};
+const list = document.getElementById('services-list'); list.innerHTML='';
+Object.entries(games).forEach(([cat,items])=>{
+  let h=''; items.forEach(([n,t,a,b],i)=>{ const id=cat+i; const img=art(t,a,b); gamesData[id]={name:n,img};
+    h+=`<div onclick="openTopUpPage('${id}')" class="game-card"><div class="gimg"><img src="${img}"></div><p>${n}</p></div>`; });
+  list.innerHTML+=`<div class="cat-block"><h3 class="sec-title">${cat}</h3><div class="grid grid-cols-3 gap-3 px-1">${h}</div></div>`;
+});
+const wrap=document.getElementById('slider-wrapper');
+wrap.innerHTML=[['ফ্রি ফায়ার অটো টপ-আপ','#1E88E5','#0A3A73'],['ডায়মন্ডে বিশেষ ছাড়','#4F9DE8','#0E5CB5'],['Weekly Membership','#1472D6','#0B2A4A']].map(x=>`<img src="${banner(...x)}" class="w-full h-full object-cover flex-shrink-0">`).join('');
+let idx=0; setInterval(()=>{idx=(idx+1)%3; wrap.style.transform=`translateX(-${idx*100}%)`;},3000);
+
+document.getElementById('latest-orders-list').innerHTML=[['rafi','115 Diamond - 98 ৳','completed','bg-[#198754] text-white'],['sumon','Weekly Membership - 155 ৳','processing','bg-[#ffc107] text-gray-800'],['nila','240 Diamond - 195 ৳','completed','bg-[#198754] text-white']].map(([n,p,st,c])=>`<div class="bg-white p-3 rounded-xl flex items-center justify-between"><div class="flex items-center gap-3 overflow-hidden"><div class="w-11 h-11 min-w-[44px] bg-gradient-to-br from-sky-400 to-sky-700 rounded-full flex items-center justify-center text-white text-lg font-medium">${n[0].toUpperCase()}</div><div class="flex flex-col truncate"><span class="text-gray-600 font-bold text-sm truncate">${n}</span><span class="text-gray-500 text-[11px] font-medium truncate">${p}</span></div></div><div class="${c} px-3 py-1 rounded-full text-[10px] font-bold capitalize whitespace-nowrap ml-2">${st}</div></div>`).join('');
+
+document.getElementById('tutorial-list-container').innerHTML=['কিভাবে টপ-আপ করবেন','কিভাবে Add Money করবেন'].map((t,i)=>`<div class="mx-1 bg-white rounded-2xl overflow-hidden mb-6"><div class="relative w-full h-40 bg-gray-200"><img src="${banner(t,'#4F9DE8','#0E5CB5')}" class="w-full h-full object-cover"><div class="absolute inset-0 bg-black bg-opacity-30 flex items-center justify-center"><i class="fas fa-play text-white text-4xl"></i></div></div><div class="p-4 text-center"><h3 class="font-bold text-gray-800">${t}</h3></div></div>`).join('');
+
+document.getElementById('history-list').innerHTML=[['FF UID Topup','115 Diamond','success','fa-check-circle','bg-green-100 text-green-700','bg-green-500',98],['Weekly Membership','Weekly Membership','pending','fa-clock','bg-yellow-100 text-yellow-700','bg-yellow-500',155],['UniPin Voucher','UniPin 100','cancel','fa-times-circle','bg-red-100 text-red-700','bg-red-500',100]].map(([g,p,st,ic,sc,bar,pr])=>`<div class="bg-white rounded-xl mb-4 overflow-hidden relative"><div class="absolute left-0 top-0 bottom-0 w-1.5 ${bar}"></div><div class="p-3 pl-4"><div class="flex justify-between items-start mb-2"><div><h4 class="font-bold text-sm flex items-center gap-1"><i class="fas fa-gamepad text-sky-500 text-xs"></i> ${g}</h4><p class="text-[10px] text-gray-400 mt-0.5"><i class="far fa-calendar-alt"></i> Dec 14, 9:41 PM</p></div><span class="${sc} text-[10px] font-bold px-2 py-1 rounded-full uppercase flex items-center gap-1"><i class="fas ${ic}"></i> ${st}</span></div><div class="h-px bg-gray-100 w-full my-2"></div><div class="flex justify-between items-center"><div><p class="text-xs font-bold text-gray-700">${p}</p><div class="mt-1 inline-block bg-gray-50 border border-gray-200 rounded px-2 py-0.5"><p class="text-[10px] text-gray-500 font-mono">ID: <span class="font-bold">54829104</span></p></div></div><div class="text-right"><p class="text-[10px] text-gray-400">Price</p><p class="text-lg font-bold text-sky-600">৳${pr}</p></div></div></div></div>`).join('');
+
+const prods=[['25 Diamond',23],['50 Diamond',45],['115 Diamond',98],['240 Diamond',195],['355 Diamond',295],['460 Diamond',380],['1090 Diamond',870],['2530 Diamond',1950],['Weekly Membership',155]];
+function openTopUpPage(id){
+  const g=gamesData[id]; document.getElementById('topup-game-title').innerText=g.name;
+  document.getElementById('topup-sub-title').innerText=g.name+' (Player ID)';
+  document.getElementById('topup-game-img').src=g.img;
+  document.getElementById('total-price').innerText='0';
+  const b=document.getElementById('uidCheckBtn'); b.innerHTML='Check to Player Name'; b.classList.remove('bg-black');
+  const grid=document.getElementById('products-grid'); grid.innerHTML='';
+  prods.forEach(([n,p])=>{ const c=document.createElement('div'); c.className='product-card';
+    c.onclick=()=>{document.querySelectorAll('.product-card').forEach(e=>e.classList.remove('selected'));c.classList.add('selected');document.getElementById('total-price').innerText=p;};
+    c.innerHTML=`<span class="price-badge">৳${p}</span><i class="fas fa-gem prod-gem"></i><div class="min-w-0"><span class="prod-name">${n}</span></div>`; grid.appendChild(c); });
+  grid.children[3].click();
+  document.getElementById('game-rules-text').innerText='শুধুমাত্র সঠিক Player ID দিন। ভুল ID-তে টপ-আপ গেলে কর্তৃপক্ষ দায়ী নয়।';
+  document.getElementById('game-rules-box').classList.remove('hidden');
+  showSec('topup');
+}
+function uidCheck(){ const b=document.getElementById('uidCheckBtn'); b.innerHTML='<i class="fas fa-spinner fa-spin"></i> Name is loading...'; setTimeout(()=>{b.classList.add('bg-black');b.innerHTML='<i class="fas fa-check-circle"></i> SHAKIL_FF ✔ Verified';},700); }
+function showSec(id){
+  document.querySelectorAll('main section').forEach(s=>s.classList.add('hidden'));
+  document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active-tab'));
+  document.getElementById(id+'-sec').classList.remove('hidden');
+  const nb=document.getElementById('nav-'+id); if(nb) nb.classList.add('active-tab');
+  if(id==='addmoney'){ document.getElementById('auto-payment-view').classList.remove('hidden'); }
+  window.scrollTo(0,0);
+}
+function filterGames(q){ q=(q||'').trim().toLowerCase();
+  document.querySelectorAll('#services-list .game-card').forEach(c=>{c.style.display=c.innerText.toLowerCase().includes(q)?'':'none';});
+  document.querySelectorAll('#services-list .cat-block').forEach(b=>{const any=[...b.querySelectorAll('.game-card')].some(c=>c.style.display!=='none');b.style.display=any?'':'none';}); }
+function toggleFabMenu(){ document.getElementById('fab-container').classList.toggle('is-open'); }
+function showAutoPaymentForm(){} function toggleAddMoneyView(){} function handleLogout(){}
+</script>
+
+</body>
+</html>

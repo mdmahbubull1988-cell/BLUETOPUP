@@ -1,0 +1,418 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user wallet profile with available balance, held escrow balance, block status, and order stats.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "email": { "type": "string", "format": "email", "maxLength": 120 },
+        "phoneNumber": { "type": "string", "minLength": 8, "maxLength": 20, "pattern": "^\\+[1-9][0-9]{7,15}$" },
+        "phoneVerified": { "type": "boolean" },
+        "registrationCompleted": { "type": "boolean" },
+        "passwordSalt": { "type": "string", "minLength": 16, "maxLength": 64 },
+        "passwordHash": { "type": "string", "minLength": 32, "maxLength": 128 },
+        "balance": { "type": "number" },
+        "heldBalance": { "type": "number" },
+        "totalOrders": { "type": "integer" },
+        "totalSpent": { "type": "number" },
+        "lastTxId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "isBlocked": { "type": "boolean" },
+        "blockReason": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "balance", "heldBalance", "totalOrders", "totalSpent", "lastTxId", "createdAt", "updatedAt"]
+    },
+    "CatalogGame": {
+      "title": "CatalogGame",
+      "description": "Admin-managed game or service category shown on the storefront catalog.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "shortCode": { "type": "string", "minLength": 1, "maxLength": 6 },
+        "inputLabel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "inputPlaceholder": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "requiresUidCheck": { "type": "boolean" },
+        "gradientFrom": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "gradientTo": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "imageUrl": { "type": "string", "maxLength": 85000 },
+        "rules": { "type": "string", "maxLength": 240 },
+        "sortOrder": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "category", "name", "shortCode", "inputLabel", "inputPlaceholder", "requiresUidCheck", "gradientFrom", "gradientTo", "rules", "sortOrder", "updatedAt"]
+    },
+    "HomeBanner": {
+      "title": "HomeBanner",
+      "description": "Admin-managed hero slider banner shown on the storefront homepage.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "subtitle": { "type": "string", "maxLength": 120 },
+        "cta": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "from": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "to": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "imageUrl": { "type": "string", "maxLength": 85000 },
+        "targetGameId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sortOrder": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "subtitle", "cta", "from", "to", "targetGameId", "sortOrder", "updatedAt"]
+    },
+    "PaymentAccount": {
+      "title": "PaymentAccount",
+      "description": "Customizable wallet payment method and account number configured by admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "method": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "number": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "accountType": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "instruction": { "type": "string", "maxLength": 200 },
+        "accentColor": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "logoUrl": { "type": "string", "maxLength": 85000 },
+        "enabled": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "method", "label", "number", "accountType", "instruction", "accentColor", "enabled", "sortOrder", "updatedAt"]
+    },
+    "CatalogPackage": {
+      "title": "CatalogPackage",
+      "description": "Admin-managed e-commerce product or top-up package with gallery photos, SKU, compare-at price, cost, stock count, variants, description, flash sale, and featured flags.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "gameId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "englishName": { "type": "string", "maxLength": 80 },
+        "sku": { "type": "string", "maxLength": 32 },
+        "offerBadge": { "type": "string", "maxLength": 32 },
+        "price": { "type": "number" },
+        "originalPrice": { "type": "number" },
+        "costPrice": { "type": "number" },
+        "inStock": { "type": "boolean" },
+        "stockCount": { "type": "integer" },
+        "variants": { "type": "string", "maxLength": 160 },
+        "specLabel": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "images": { "type": "array", "description": "Up to 5 gallery image URLs or compressed thumbnails" },
+        "isFlashSale": { "type": "boolean" },
+        "isFeatured": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "gameId", "name", "offerBadge", "price", "costPrice", "inStock", "sortOrder", "updatedAt"]
+    },
+    "TopUpOrder": {
+      "title": "TopUpOrder",
+      "description": "Free Fire UID top-up order with escrow hold, cost/profit tracking, SLA expiry, and optional reject reason.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "gameId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "gameName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "packageName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "playerUid": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "verifiedIgn": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "price": { "type": "number" },
+        "costPrice": { "type": "number" },
+        "profit": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "completed", "cancelled"] },
+        "rejectReason": { "type": "string", "maxLength": 160 },
+        "slaMinutes": { "type": "integer" },
+        "expiresAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "userName", "gameId", "gameName", "packageName", "playerUid", "verifiedIgn", "price", "costPrice", "profit", "status", "rejectReason", "slaMinutes", "expiresAtMs", "createdAt", "updatedAt"]
+    },
+    "WalletDeposit": {
+      "title": "WalletDeposit",
+      "description": "Manual wallet add-money request verified by admin via customizable payment numbers.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "method": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "receiverNumber": { "type": "string", "maxLength": 40 },
+        "mode": { "type": "string", "enum": ["manual"] },
+        "amount": { "type": "number" },
+        "trxId": { "type": "string", "minLength": 4, "maxLength": 40, "pattern": "^[A-Za-z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["approved", "pending", "rejected"] },
+        "approvedBy": { "type": "string", "maxLength": 40 },
+        "approvedAt": { "type": "string", "format": "date-time" },
+        "smsId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "userName", "method", "mode", "amount", "trxId", "status", "createdAt"]
+    },
+    "UsedTrxId": {
+      "title": "UsedTrxId",
+      "description": "Unique TrxID lock document preventing duplicate transaction ID submissions.",
+      "type": "object",
+      "properties": {
+        "trxId": { "type": "string", "minLength": 4, "maxLength": 40, "pattern": "^[A-Za-z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "depositId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["trxId", "userId", "depositId", "createdAt"]
+    },
+    "WalletWithdrawal": {
+      "title": "WalletWithdrawal",
+      "description": "Customer wallet withdrawal request with charge calculation and escrow hold.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "method": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "accountNumber": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "amount": { "type": "number" },
+        "fee": { "type": "number" },
+        "netAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "userName", "method", "accountNumber", "amount", "fee", "netAmount", "status", "createdAt", "updatedAt"]
+    },
+    "WalletTransaction": {
+      "title": "WalletTransaction",
+      "description": "Immutable transaction ledger entry for deposits, order holds, completions, refunds, withdrawals, and admin adjustments.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["deposit_approved", "order_hold", "order_completed", "order_refund", "withdraw_hold", "withdraw_paid", "withdraw_refund", "admin_credit", "admin_debit", "spin_fee", "spin_reward"] },
+        "amount": { "type": "number" },
+        "description": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "refId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "type", "amount", "description", "refId", "createdAt"]
+    },
+    "StoreSettings": {
+      "title": "StoreSettings",
+      "description": "Admin active hours, SLA countdown, payment numbers, contact numbers, Android app details, withdraw settings, and notice banner.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "activeStart": { "type": "string", "pattern": "^[0-2][0-9]:[0-5][0-9]$" },
+        "activeEnd": { "type": "string", "pattern": "^[0-2][0-9]:[0-5][0-9]$" },
+        "slaMinutes": { "type": "integer" },
+        "isManualOnline": { "type": "boolean" },
+        "noticeText": { "type": "string", "maxLength": 240 },
+        "bkashNumber": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "nagadNumber": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "rocketNumber": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "whatsappNumber": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "telegramLink": { "type": "string", "maxLength": 160 },
+        "helplineNumber": { "type": "string", "maxLength": 32 },
+        "androidAppUrl": { "type": "string", "maxLength": 240 },
+        "androidAppTitle": { "type": "string", "maxLength": 80 },
+        "androidAppNote": { "type": "string", "maxLength": 240 },
+        "adEnabled": { "type": "boolean" },
+        "adTitle": { "type": "string", "maxLength": 100 },
+        "adSubtitle": { "type": "string", "maxLength": 200 },
+        "adImageUrl": { "type": "string", "maxLength": 85000 },
+        "adLinkUrl": { "type": "string", "maxLength": 240 },
+        "adCtaText": { "type": "string", "maxLength": 40 },
+        "fbPixelId": { "type": "string", "maxLength": 32 },
+        "googleTagId": { "type": "string", "maxLength": 32 },
+        "minWithdrawAmount": { "type": "number" },
+        "withdrawFee": { "type": "number" },
+        "autoDepositEnabled": { "type": "boolean" },
+        "autoApproveMax": { "type": "integer" },
+        "autoDepositMethods": { "type": "object", "description": "Enabled methods map for auto SMS deposit (bKash, Nagad, Rocket)" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "activeStart", "activeEnd", "slaMinutes", "isManualOnline", "noticeText", "bkashNumber", "nagadNumber", "rocketNumber", "whatsappNumber", "minWithdrawAmount", "withdrawFee", "updatedAt"]
+    },
+    "RecentOrderSummary": {
+      "title": "RecentOrderSummary",
+      "description": "PII-free public summary of recent top-up activity for the storefront feed.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayHandle": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "packageSummary": { "type": "string", "minLength": 1, "maxLength": 96 },
+        "status": { "type": "string", "enum": ["completed", "processing", "pending", "cancelled"] },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "displayHandle", "packageSummary", "status", "isPublic", "createdAt"]
+    },
+    "PlayerUidRecord": {
+      "title": "PlayerUidRecord",
+      "description": "Verified mapping from a numeric game Player UID to its in-game nickname for instant lookup.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 5, "maxLength": 20, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nickname": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "gameId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "region": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "source": { "type": "string", "enum": ["live-api", "customer-confirmed", "admin-verified"] },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "nickname", "gameId", "source", "updatedBy", "updatedAt"]
+    },
+    "CustomerReview": {
+      "title": "CustomerReview",
+      "description": "Verified customer rating and review stored in Firebase Firestore without exposing private contact PII.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "gameName": { "type": "string", "maxLength": 80 },
+        "rating": { "type": "integer" },
+        "comment": { "type": "string", "minLength": 3, "maxLength": 400 },
+        "status": { "type": "string", "enum": ["approved", "hidden"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "authorName", "rating", "comment", "status", "createdAt", "updatedAt"]
+    },
+    "SpinConfig": {
+      "title": "SpinConfig",
+      "description": "Admin-managed profit-protected giveaway game configuration (Lucky Spin, Mystery Box, Scratch Card) with toggle, entry fee, cycle target, and budgeted prize slots.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "enum": ["main", "mystery_box", "scratch_card"] },
+        "enabled": { "type": "boolean" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "subtitle": { "type": "string", "maxLength": 180 },
+        "spinCost": { "type": "number" },
+        "targetSpinsPerCycle": { "type": "integer" },
+        "prizes": { "type": "array", "description": "Up to 8 giveaway prize segments with maxWinnersPerCycle" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "enabled", "title", "subtitle", "spinCost", "targetSpinsPerCycle", "prizes", "updatedAt"]
+    },
+    "SpinRecord": {
+      "title": "SpinRecord",
+      "description": "Individual customer giveaway play record with game configId, cost, server-verified prize outcome, cycle number, and reward fulfillment status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "configId": { "type": "string", "enum": ["main", "mystery_box", "scratch_card"] },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "cost": { "type": "number" },
+        "prizeId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "prizeLabel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "prizeType": { "type": "string", "enum": ["wallet", "giveaway", "empty"] },
+        "prizeValue": { "type": "number" },
+        "rewardStatus": { "type": "string", "enum": ["pending", "credited", "delivered", "none"] },
+        "cycleNumber": { "type": "integer" },
+        "serverSig": { "type": "string", "minLength": 16, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "userName", "cost", "prizeId", "prizeLabel", "prizeType", "prizeValue", "rewardStatus", "cycleNumber", "serverSig", "createdAt", "updatedAt"]
+    },
+    "SmsInboxRecord": {
+      "title": "SmsInboxRecord",
+      "description": "Server-ingested bKash/Nagad/Rocket SMS record used for automatic deposit matching. Read-only for admins; server writes via Admin SDK.",
+      "type": "object",
+      "properties": {
+        "method": { "type": "string", "maxLength": 20 },
+        "trxId": { "type": "string", "maxLength": 40 },
+        "amount": { "type": "number" },
+        "senderNumber": { "type": "string", "maxLength": 24 },
+        "rawText": { "type": "string", "maxLength": 500 },
+        "receivedAt": { "type": "string", "maxLength": 64 },
+        "receivedAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["unmatched", "matched", "ignored", "needs_review"] },
+        "matchedDepositId": { "type": "string", "maxLength": 128 },
+        "matchedUserId": { "type": "string", "maxLength": 128 },
+        "reason": { "type": "string", "maxLength": 240 }
+      },
+      "required": ["method", "rawText", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user wallet profile with available, held balances, and optional admin block state."
+    },
+    "/games/{gameId}": {
+      "schema": { "$ref": "#/entities/CatalogGame" },
+      "description": "Dynamic games and categories managed by admin."
+    },
+    "/banners/{bannerId}": {
+      "schema": { "$ref": "#/entities/HomeBanner" },
+      "description": "Dynamic home hero slider banners managed by admin."
+    },
+    "/paymentAccounts/{accountId}": {
+      "schema": { "$ref": "#/entities/PaymentAccount" },
+      "description": "Dynamic customizable payment numbers and methods managed by admin."
+    },
+    "/packages/{packageId}": {
+      "schema": { "$ref": "#/entities/CatalogPackage" },
+      "description": "Dynamic top-up packages managed by admin."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/TopUpOrder" },
+      "description": "Top-up order records with SLA window, cost/profit, and pending/completed/cancelled state."
+    },
+    "/deposits/{depositId}": {
+      "schema": { "$ref": "#/entities/WalletDeposit" },
+      "description": "User manual wallet deposit records."
+    },
+    "/usedTrxIds/{trxId}": {
+      "schema": { "$ref": "#/entities/UsedTrxId" },
+      "description": "Unique TrxID lock collection blocking duplicate deposit TrxIDs."
+    },
+    "/withdrawals/{withdrawId}": {
+      "schema": { "$ref": "#/entities/WalletWithdrawal" },
+      "description": "User wallet withdrawal requests."
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/WalletTransaction" },
+      "description": "Immutable wallet transaction history log."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/StoreSettings" },
+      "description": "Storefront admin schedule, payment numbers, contact numbers, Android app settings, and SLA configuration."
+    },
+    "/recentOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/RecentOrderSummary" },
+      "description": "Public PII-free recent orders feed."
+    },
+    "/playerUids/{playerUid}": {
+      "schema": { "$ref": "#/entities/PlayerUidRecord" },
+      "description": "Exact-ID lookup cache mapping verified Game UIDs to in-game nicknames without PII."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/CustomerReview" },
+      "description": "Customer ratings and reviews persisted in Firebase Firestore with admin moderation."
+    },
+    "/spinConfig/{configId}": {
+      "schema": { "$ref": "#/entities/SpinConfig" },
+      "description": "Live giveaway spin wheel configuration and profit cycle settings managed by admin."
+    },
+    "/spins/{spinId}": {
+      "schema": { "$ref": "#/entities/SpinRecord" },
+      "description": "Customer giveaway spin history and winner queue persisted in Firebase."
+    },
+    "/smsInbox/{smsId}": {
+      "schema": { "$ref": "#/entities/SmsInboxRecord" },
+      "description": "Admin read-only inbox of payment SMS received by the server webhook."
+    }
+  }
+}

@@ -1,0 +1,298 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --blue-primary: #1472D6;
+    --blue-accent: #1E88E5;
+    --navy-ink: #0B2A4A;
+    --muted-ink: #526A84;
+    --line-hairline: #D9E8F7;
+    --surface-soft: #EEF6FE;
+  }
+
+  html {
+    font-family: 'Plus Jakarta Sans', 'Hind Siliguri', sans-serif;
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+    overflow-x: clip;
+  }
+
+  body {
+    background-color: #F2F7FC;
+    color: var(--navy-ink);
+    overflow-x: clip;
+    width: 100%;
+  }
+}
+
+.font-mono-num {
+  font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes marquee-scroll {
+  0% {
+    transform: translate3d(0%, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes notice-sheen-sweep {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.7;
+  }
+  55% {
+    transform: translateX(260%) skewX(-18deg);
+    opacity: 0.2;
+  }
+  100% {
+    transform: translateX(260%) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+@keyframes notice-icon-sway {
+  0%,
+  100% {
+    transform: rotate(0deg) scale(1);
+  }
+  20% {
+    transform: rotate(-10deg) scale(1.08);
+  }
+  40% {
+    transform: rotate(8deg) scale(1.08);
+  }
+  60% {
+    transform: rotate(-5deg) scale(1.04);
+  }
+}
+
+@keyframes live-dot-pulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.75;
+  }
+  70% {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+}
+
+.notice-marquee-track {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  flex-shrink: 0;
+  width: max-content;
+  min-width: 200%;
+  white-space: nowrap;
+  animation: marquee-scroll 16s linear infinite;
+  will-change: transform;
+}
+
+.notice-marquee-item {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.notice-marquee-track:hover {
+  animation-play-state: paused;
+}
+
+.notice-sheen {
+  animation: notice-sheen-sweep 4.5s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.notice-icon-tilt {
+  animation: notice-icon-sway 3.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+.live-dot-ring {
+  animation: live-dot-pulse 1.9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes giveaway-shimmer-sweep {
+  0% {
+    transform: translateX(-140%) skewX(-18deg);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.45;
+  }
+  60% {
+    transform: translateX(260%) skewX(-18deg);
+    opacity: 0.1;
+  }
+  100% {
+    transform: translateX(260%) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+@keyframes giveaway-box-shake {
+  0%, 100% {
+    transform: translateX(0) rotate(0deg) scale(1.02);
+  }
+  15% {
+    transform: translateX(-5px) rotate(-5deg) scale(1.05);
+  }
+  30% {
+    transform: translateX(5px) rotate(5deg) scale(1.06);
+  }
+  45% {
+    transform: translateX(-4px) rotate(-4deg) scale(1.07);
+  }
+  60% {
+    transform: translateX(4px) rotate(4deg) scale(1.08);
+  }
+  75% {
+    transform: translateX(-2px) rotate(-2deg) scale(1.05);
+  }
+  90% {
+    transform: translateX(2px) rotate(2deg) scale(1.03);
+  }
+}
+
+@keyframes giveaway-box-pop {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.7;
+  }
+  55% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.02);
+    opacity: 1;
+  }
+}
+
+@keyframes giveaway-result-in {
+  0% {
+    transform: translateY(10px) scale(0.96);
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes giveaway-bulb-twinkle {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes giveaway-float-slow {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes giveaway-winner-ticker {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.giveaway-shimmer {
+  animation: giveaway-shimmer-sweep 4.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.giveaway-box-shake {
+  animation: giveaway-box-shake 0.55s ease-in-out infinite;
+  will-change: transform;
+}
+
+.giveaway-box-pop {
+  animation: giveaway-box-pop 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.giveaway-result-in {
+  animation: giveaway-result-in 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.giveaway-bulb {
+  animation: giveaway-bulb-twinkle 1.6s ease-in-out infinite;
+  will-change: opacity, transform;
+}
+
+.giveaway-bulb-fast {
+  animation: giveaway-bulb-twinkle 0.42s ease-in-out infinite;
+  will-change: opacity, transform;
+}
+
+.giveaway-float-slow {
+  animation: giveaway-float-slow 3.4s ease-in-out infinite;
+  will-change: transform;
+}
+
+.giveaway-ticker-track {
+  display: inline-flex;
+  width: max-content;
+  animation: giveaway-winner-ticker 26s linear infinite;
+  will-change: transform;
+}
+
+.giveaway-ticker-track:hover {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notice-marquee-track {
+    animation-duration: 28s;
+  }
+  .notice-sheen,
+  .notice-icon-tilt,
+  .live-dot-ring,
+  .giveaway-shimmer,
+  .giveaway-box-shake,
+  .giveaway-box-pop,
+  .giveaway-result-in,
+  .giveaway-bulb,
+  .giveaway-bulb-fast,
+  .giveaway-float-slow,
+  .giveaway-ticker-track {
+    animation: none;
+  }
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
