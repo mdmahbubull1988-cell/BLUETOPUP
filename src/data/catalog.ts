@@ -379,6 +379,16 @@ export const SAMPLE_RECENT_ORDERS = [
 ];
 
 export const ADMIN_EMAIL = 'mdmahbubull1988@gmail.com';
+export const ADMIN_EMAILS: readonly string[] = [
+  'mdmahbubull1988@gmail.com',
+  'ha7409757@gmail.com',
+];
+
+export function isAdminEmail(email?: string | null): boolean {
+  if (!email) return false;
+  const lower = email.trim().toLowerCase();
+  return ADMIN_EMAILS.some((admin) => admin.toLowerCase() === lower);
+}
 
 export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   id: 'storeConfig',

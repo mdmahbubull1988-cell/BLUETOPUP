@@ -19,7 +19,16 @@ const PORT = Number(process.env.PORT || 3000);
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_DURATION_MS = 10 * 60 * 1000; // 10 minutes
 const TOKEN_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
-const ADMIN_GOOGLE_EMAIL = 'mdmahbubull1988@gmail.com';
+const ADMIN_GOOGLE_EMAILS = [
+  'mdmahbubull1988@gmail.com',
+  'ha7409757@gmail.com',
+];
+
+function isAdminGoogleEmail(email: string | undefined | null): boolean {
+  if (typeof email !== 'string') return false;
+  const lower = email.trim().toLowerCase();
+  return ADMIN_GOOGLE_EMAILS.some((admin) => admin.toLowerCase() === lower);
+}
 
 const SESSION_SECRET =
   process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length >= 16
@@ -308,12 +317,15 @@ function verifyScrypt(value: string, salt: string, expectedHex: string): boolean
   return crypto.timingSafeEqual(derived, expected);
 }
 
-function signSessionToken(tokenVersion: number): { token: string; expiresAtMs: number } {
+function signSessionToken(
+  tokenVersion: number,
+  adminEmail: string
+): { token: string; expiresAtMs: number } {
   const now = Date.now();
   const expiresAtMs = now + TOKEN_TTL_MS;
   const payloadObj = {
     role: 'admin',
-    email: ADMIN_GOOGLE_EMAIL.toLowerCase(),
+    email: adminEmail.trim().toLowerCase(),
     v: tokenVersion,
     iat: now,
     exp: expiresAtMs,
@@ -350,10 +362,7 @@ function verifySessionToken(
       Buffer.from(payloadB64, 'base64url').toString('utf8')
     ) as { role?: string; email?: string; v?: number; exp?: number };
     if (parsed.role !== 'admin') return { valid: false };
-    if (
-      typeof parsed.email !== 'string' ||
-      parsed.email.toLowerCase() !== ADMIN_GOOGLE_EMAIL.toLowerCase()
-    ) {
+    if (!isAdminGoogleEmail(parsed.email)) {
       return { valid: false };
     }
     if (parsed.v !== expectedVersion) return { valid: false };
@@ -375,9 +384,9 @@ function readFirebaseWebApiKey(): string {
   }
 }
 
-async function verifyAdminFirebaseIdToken(idToken: string): Promise<boolean> {
+async function verifyAdminFirebaseIdToken(idToken: string): Promise<string | null> {
   const apiKey = readFirebaseWebApiKey();
-  if (!apiKey || !idToken || idToken.length < 20) return false;
+  if (!apiKey || !idToken || idToken.length < 20) return null;
   try {
     const resp = await fetch(
       `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
@@ -387,19 +396,22 @@ async function verifyAdminFirebaseIdToken(idToken: string): Promise<boolean> {
         body: JSON.stringify({ idToken }),
       }
     );
-    if (!resp.ok) return false;
+    if (!resp.ok) return null;
     const data = (await resp.json()) as {
       users?: Array<{ email?: string; emailVerified?: boolean }>;
     };
     const matched = data.users?.[0];
-    return Boolean(
+    if (
       matched &&
-        matched.emailVerified === true &&
-        typeof matched.email === 'string' &&
-        matched.email.toLowerCase() === ADMIN_GOOGLE_EMAIL.toLowerCase()
-    );
+      matched.emailVerified === true &&
+      typeof matched.email === 'string' &&
+      isAdminGoogleEmail(matched.email)
+    ) {
+      return matched.email.trim().toLowerCase();
+    }
+    return null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -859,7 +871,7 @@ async function startServer() {
     };
     writeAuthStore(nextStore);
 
-    const { token, expiresAtMs } = signSessionToken(nextVersion);
+    const { token, expiresAtMs } = signSessionToken(nextVersion, verifiedAdminGoogle);
     res.json({ ok: true, token, expiresAtMs });
   });
 
@@ -993,7 +1005,7 @@ async function startServer() {
     };
     writeAuthStore(nextStore);
 
-    const { token, expiresAtMs } = signSessionToken(nextStore.tokenVersion);
+    const { token, expiresAtMs } = signSessionToken(nextStore.tokenVersion, verifiedAdminGoogle);
     res.json({ ok: true, token, expiresAtMs });
   });
 
@@ -1073,7 +1085,7 @@ async function startServer() {
     };
     writeAuthStore(nextStore);
 
-    const { token, expiresAtMs } = signSessionToken(nextVersion);
+    const { token, expiresAtMs } = signSessionToken(nextVersion, verifiedAdminGoogle);
     res.json({ ok: true, token, expiresAtMs });
   });
 

@@ -73,6 +73,7 @@ import { TutorialView } from './components/TutorialView';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import {
   ADMIN_EMAIL,
+  isAdminEmail,
   BANNERS,
   DEFAULT_GAMES,
   DEFAULT_PACKAGES,
@@ -318,7 +319,7 @@ export default function App() {
       try {
         const snap = await getDoc(userRef);
         if (!snap.exists()) {
-          if ((user.email || '').toLowerCase() === ADMIN_EMAIL.toLowerCase()) {
+          if (isAdminEmail(user.email)) {
             const adminDisplay = (user.displayName || 'Admin').trim().slice(0, 80);
             const adminSeedProfile: UserProfile = {
               uid: user.uid,
@@ -627,7 +628,7 @@ export default function App() {
   const isAdmin = Boolean(
     firebaseUser &&
       firebaseUser.emailVerified &&
-      firebaseUser.email === ADMIN_EMAIL
+      isAdminEmail(firebaseUser.email)
   );
 
   // Subscribe to User Profile, Orders, Deposits, Withdrawals, and Transactions
@@ -1028,7 +1029,7 @@ export default function App() {
       const adminProvider = new GoogleAuthProvider();
       adminProvider.setCustomParameters({ prompt: 'select_account' });
       const cred = await signInWithPopup(auth, adminProvider);
-      if (cred.user.email === ADMIN_EMAIL) {
+      if (isAdminEmail(cred.user.email)) {
         showToast('অ্যাডমিন Google অ্যাকাউন্ট যাচাই সম্পন্ন হয়েছে!');
       } else {
         showToast('এই অ্যাকাউন্টটি অ্যাডমিন নয় — অনুমোদিত অ্যাডমিন Google অ্যাকাউন্ট দিন।');
@@ -2265,7 +2266,7 @@ export default function App() {
     reason: string
   ) => {
     if (!isAdmin) return;
-    if (user.email === ADMIN_EMAIL) {
+    if (isAdminEmail(user.email)) {
       showToast('অ্যাডমিন অ্যাকাউন্ট ব্লক করা যাবে না।');
       return;
     }

@@ -10,7 +10,7 @@
 - **প্রযুক্তি:** React 19 + Vite 8 + TypeScript + Tailwind CSS v4 + Express (`server.ts`) + Firebase Auth & Firestore + PWA
 - **Firebase Project ID:** `glox-topup`
 - **Firestore Database ID:** `(default)`
-- **অনুমোদিত অ্যাডমিন Google ইমেইল:** `mdmahbubull1988@gmail.com`
+- **অনুমোদিত অ্যাডমিন Google ইমেইল:** `mdmahbubull1988@gmail.com`, `ha7409757@gmail.com`
 
 ### গুরুত্বপূর্ণ URL সমূহ
 - **লাইভ/শেয়ারড অ্যাপ:** `https://ais-pre-yq6bosavdmiz3jvbvi27r4-423158893931.asia-southeast1.run.app`
