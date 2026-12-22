@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: bluetopup-server
+    runtime: node
+    plan: free
+    region: singapore
+    healthCheckPath: /api/admin-auth/status
+    buildCommand: npm install --legacy-peer-deps --include=dev && npm run build
+    startCommand: ./node_modules/.bin/tsx server.ts
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: SMS_WEBHOOK_SECRET
+        generateValue: true
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false
+      - key: FREEFIRE_API_KEY
+        sync: false
+      - key: FREEFIRE_LOOKUP_URL
+        sync: false
+      - key: FREEFIRE_REGION
+        value: bd
+      - key: ADMIN_USERNAME
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
