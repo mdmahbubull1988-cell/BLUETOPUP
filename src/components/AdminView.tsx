@@ -1414,7 +1414,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
           {section === 'deposits' && (
             <div className="space-y-4">
               <AdminSmsAutoMatchPanel
-                adminSessionToken={adminSessionToken}
+                adminSessionToken={
+                  adminSessionToken === 'static-google-verified' ? null : adminSessionToken
+                }
                 deposits={deposits}
                 isProcessing={isProcessing}
                 onAutoApproveDeposit={async (dep) => {
@@ -1945,7 +1947,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
             <AdminSpinPanel
               spinConfigs={spinConfigs}
               spins={spins}
-              adminSessionToken={adminSessionToken}
+              adminSessionToken={
+                adminSessionToken === 'static-google-verified' ? null : adminSessionToken
+              }
               isProcessing={isProcessing}
               onSaveSpinConfig={onSaveSpinConfig}
               onFulfillSpinReward={onFulfillSpinReward}
@@ -1992,7 +1996,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
               <AdminAutoDepositSettingsCard
                 settings={settings}
-                adminSessionToken={adminSessionToken}
+                adminSessionToken={
+                  adminSessionToken === 'static-google-verified' ? null : adminSessionToken
+                }
                 onSaveSettings={onSaveSettings}
               />
 

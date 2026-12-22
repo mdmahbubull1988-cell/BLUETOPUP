@@ -1184,7 +1184,7 @@ export default function App() {
   const handleLockAdminSession = useCallback(async () => {
     const tokenSnapshot = adminSessionToken;
     setAdminSessionToken(null);
-    if (tokenSnapshot) {
+    if (tokenSnapshot && tokenSnapshot !== 'static-google-verified') {
       try {
         await fetch('/api/admin-auth/logout', {
           method: 'POST',
@@ -1204,7 +1204,7 @@ export default function App() {
     if (currentUid) {
       window.sessionStorage.removeItem(`btu_login_seen_${currentUid}`);
     }
-    if (tokenSnapshot) {
+    if (tokenSnapshot && tokenSnapshot !== 'static-google-verified') {
       try {
         await fetch('/api/admin-auth/logout', {
           method: 'POST',

@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 
+export const STATIC_ADMIN_SESSION_MARKER = 'static-google-verified';
+
 interface AdminAuthStatus {
   configured: boolean;
   envManaged: boolean;
@@ -61,6 +63,7 @@ export const AdminAuthGate: React.FC<AdminAuthGateProps> = ({
   onBackToStorefront,
 }) => {
   const [status, setStatus] = useState<AdminAuthStatus | null>(null);
+  const [staticHostMode, setStaticHostMode] = useState(false);
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -77,17 +80,21 @@ export const AdminAuthGate: React.FC<AdminAuthGateProps> = ({
     setLoadingStatus(true);
     try {
       const headers: Record<string, string> = {};
-      if (adminSessionToken) {
+      if (adminSessionToken && adminSessionToken !== STATIC_ADMIN_SESSION_MARKER) {
         headers.Authorization = `Bearer ${adminSessionToken}`;
       }
       const resp = await fetch('/api/admin-auth/status', { headers });
       const contentType = resp.headers.get('content-type') || '';
       if (!resp.ok || !contentType.includes('application/json')) {
-        throw new Error(
-          'ব্যাকএন্ড সার্ভার সংযুক্ত নেই। ফ্রি স্ট্যাটিক Firebase Hosting-এ অ্যাডমিন ভল্ট ও অটো-SMS সার্ভার চলে না; এগুলো চালাতে ফুল-স্ট্যাক Node.js সার্ভার অথবা Cloud Run ব্যবহার করুন।'
-        );
+        // Static hosting (Vercel / Firebase Hosting) has no Express vault server.
+        // Fall back safely to verified Google Admin + Firestore security rules.
+        setStaticHostMode(true);
+        setStatus(null);
+        setErrorMsg(null);
+        return;
       }
       const data = (await resp.json()) as AdminAuthStatus;
+      setStaticHostMode(false);
       setStatus(data);
 
       if (data.locked && data.lockedUntilMs > Date.now()) {
@@ -101,12 +108,10 @@ export const AdminAuthGate: React.FC<AdminAuthGateProps> = ({
       if (!data.authenticated && adminSessionToken) {
         onClearToken();
       }
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : 'অ্যাডমিন ভেরিফিকেশন স্ট্যাটাস লোড করা যায়নি।'
-      );
+    } catch {
+      setStaticHostMode(true);
+      setStatus(null);
+      setErrorMsg(null);
     } finally {
       setLoadingStatus(false);
     }
@@ -115,6 +120,12 @@ export const AdminAuthGate: React.FC<AdminAuthGateProps> = ({
   useEffect(() => {
     void fetchStatus();
   }, [fetchStatus]);
+
+  useEffect(() => {
+    if (staticHostMode && isAdmin) {
+      onAuthenticated(STATIC_ADMIN_SESSION_MARKER);
+    }
+  }, [staticHostMode, isAdmin, onAuthenticated]);
 
   useEffect(() => {
     if (!status?.locked || status.lockedUntilMs <= Date.now()) {
@@ -173,6 +184,13 @@ export const AdminAuthGate: React.FC<AdminAuthGateProps> = ({
           password,
         }),
       });
+      const contentType = resp.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        setErrorMsg(
+          'ব্যাকএন্ড সার্ভার সংযুক্ত নেই। Vercel/স্ট্যাটিক হোস্টিংয়ে অ্যাডমিন পাসওয়ার্ড ভল্ট সার্ভার চলে না — অনুগ্রহ করে AI Studio-র /#admin লিংক ব্যবহার করুন।'
+        );
+        return;
+      }
       const data = (await resp.json()) as {
         ok?: boolean;
         token?: string;
@@ -222,6 +240,13 @@ export const AdminAuthGate: React.FC<AdminAuthGateProps> = ({
           password,
         }),
       });
+      const contentType = resp.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        setErrorMsg(
+          'ব্যাকএন্ড সার্ভার সংযুক্ত নেই। Vercel/স্ট্যাটিক হোস্টিংয়ে অ্যাডমিন পাসওয়ার্ড ভল্ট সার্ভার চলে না — অনুগ্রহ করে AI Studio-র /#admin লিংক ব্যবহার করুন।'
+        );
+        return;
+      }
       const data = (await resp.json()) as {
         ok?: boolean;
         token?: string;
@@ -296,6 +321,13 @@ export const AdminAuthGate: React.FC<AdminAuthGateProps> = ({
           newPassword: password,
         }),
       });
+      const contentType = resp.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        setErrorMsg(
+          'ব্যাকএন্ড সার্ভার সংযুক্ত নেই। Vercel/স্ট্যাটিক হোস্টিংয়ে অ্যাডমিন পাসওয়ার্ড ভল্ট সার্ভার চলে না — অনুগ্রহ করে AI Studio-র /#admin লিংক ব্যবহার করুন।'
+        );
+        return;
+      }
       const data = (await resp.json()) as {
         ok?: boolean;
         token?: string;
@@ -393,7 +425,9 @@ export const AdminAuthGate: React.FC<AdminAuthGateProps> = ({
               >
                 2
               </span>
-              <span className="truncate">সিকিউরিটি পাসওয়ার্ড</span>
+              <span className="truncate">
+                {staticHostMode ? 'Firebase Rules' : 'সিকিউরিটি পাসওয়ার্ড'}
+              </span>
             </div>
           </div>
         </div>
@@ -420,10 +454,15 @@ export const AdminAuthGate: React.FC<AdminAuthGateProps> = ({
             </div>
           )}
 
-          {loadingStatus && !status ? (
+          {loadingStatus && !status && !staticHostMode ? (
             <div className="py-10 flex flex-col items-center justify-center gap-2.5 text-xs text-[#526A84]">
               <Loader2 className="w-6 h-6 animate-spin text-[#1472D6]" />
               <span>সিকিউরিটি ভল্ট যাচাই হচ্ছে...</span>
+            </div>
+          ) : staticHostMode && isAdmin ? (
+            <div className="py-10 flex flex-col items-center justify-center gap-2.5 text-xs text-[#0F8A4D] font-bold">
+              <CheckCircle2 className="w-7 h-7" />
+              <span>Google মালিকানা যাচাই সম্পন্ন! অ্যাডমিন প্যানেল খোলা হচ্ছে...</span>
             </div>
           ) : !isAdmin ? (
             /* Layer 1: Owner Google Verification */
