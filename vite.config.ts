@@ -22,8 +22,8 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'GLOX TOPUP — Instant Gaming Top-Up',
-          short_name: 'GLOX TOPUP',
+          name: 'BlueTopUp — Instant Gaming Top-Up',
+          short_name: 'BlueTopUp',
           description: 'Gaming diamond, membership, and voucher top-up storefront optimized for mobile and desktop.',
           theme_color: '#1472D6',
           background_color: '#F2F7FC',
@@ -55,7 +55,7 @@ export default defineConfig(() => {
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          navigateFallbackDenylist: [/^\/api\//],
+          navigateFallbackDenylist: [/^\/api\//, /^\/robots\.txt$/, /^\/sitemap\.xml$/],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

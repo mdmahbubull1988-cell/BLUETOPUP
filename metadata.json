@@ -1,5 +1,5 @@
 {
-  "name": "GLOX TOPUP",
+  "name": "BlueTopUp",
   "description": "Gaming diamond, membership, and voucher top-up storefront optimized for mobile and desktop.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

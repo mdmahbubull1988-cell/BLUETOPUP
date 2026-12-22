@@ -788,7 +788,7 @@ export const SpinGiveawayView: React.FC<SpinGiveawayViewProps> = ({
               </div>
               <div className="min-w-0 space-y-1">
                 <p className="text-[11px] sm:text-xs font-bold tracking-wide text-[#FDE68A] uppercase">
-                  GLOX TOPUP Giveaway Zone
+                  BlueTopUp Giveaway Zone
                 </p>
                 <h1 className="text-2xl sm:text-3xl font-black tracking-tight leading-tight text-white">
                   খেলুন আর জিতে নিন দারুণ প্রাইজ!

@@ -318,7 +318,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   );
   const [androidAppUrl, setAndroidAppUrl] = useState(settings.androidAppUrl || '');
   const [androidAppTitle, setAndroidAppTitle] = useState(
-    settings.androidAppTitle || 'GLOX TOPUP Android App'
+    settings.androidAppTitle || 'BlueTopUp Android App'
   );
   const [androidAppNote, setAndroidAppNote] = useState(
     settings.androidAppNote || ''
@@ -344,7 +344,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
     setTelegramLink(settings.telegramLink || '');
     setHelplineNumber(settings.helplineNumber || settings.whatsappNumber);
     setAndroidAppUrl(settings.androidAppUrl || '');
-    setAndroidAppTitle(settings.androidAppTitle || 'GLOX TOPUP Android App');
+    setAndroidAppTitle(settings.androidAppTitle || 'BlueTopUp Android App');
     setAndroidAppNote(settings.androidAppNote || '');
     setMinWithdrawAmount(String(settings.minWithdrawAmount));
     setWithdrawFee(String(settings.withdrawFee));
@@ -593,7 +593,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
         telegramLink: telegramLink.trim().slice(0, 160),
         helplineNumber: helplineNumber.trim().slice(0, 32),
         androidAppUrl: androidAppUrl.trim().slice(0, 240),
-        androidAppTitle: androidAppTitle.trim().slice(0, 80) || 'GLOX TOPUP Android App',
+        androidAppTitle: androidAppTitle.trim().slice(0, 80) || 'BlueTopUp Android App',
         androidAppNote: androidAppNote.trim().slice(0, 240),
         minWithdrawAmount: minWd,
         withdrawFee: fee,
@@ -634,7 +634,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
       telegramLink: settings.telegramLink || '',
       helplineNumber: settings.helplineNumber || settings.whatsappNumber,
       androidAppUrl: settings.androidAppUrl || '',
-      androidAppTitle: settings.androidAppTitle || 'GLOX TOPUP Android App',
+      androidAppTitle: settings.androidAppTitle || 'BlueTopUp Android App',
       androidAppNote: settings.androidAppNote || '',
       minWithdrawAmount: settings.minWithdrawAmount,
       withdrawFee: settings.withdrawFee,
@@ -734,7 +734,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
             </div>
             <div className="min-w-0">
               <p className="text-sm font-extrabold tracking-tight truncate">
-                GLOX TOPUP Admin
+                BlueTopUp Admin
               </p>
               <p className="text-[11px] text-[#9BC6F5] truncate">{adminEmail}</p>
             </div>
@@ -823,7 +823,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               </button>
               <div className="min-w-0">
                 <p className="lg:hidden text-[10px] font-extrabold uppercase tracking-wider text-[#1472D6]">
-                  GLOX TOPUP Admin
+                  BlueTopUp Admin
                 </p>
                 <h1 className="text-sm sm:text-base font-extrabold text-[#0B2A4A] truncate">
                   {navItems.find((i) => i.id === section)?.label}
@@ -993,7 +993,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   </div>
                   <div className="min-w-0">
                     <p className="text-sm font-extrabold tracking-tight truncate">
-                      GLOX TOPUP Admin
+                      BlueTopUp Admin
                     </p>
                     <p className="text-[11px] text-[#9BC6F5] truncate">{adminEmail}</p>
                   </div>
@@ -2168,7 +2168,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         maxLength={160}
                         value={telegramLink}
                         onChange={(e) => setTelegramLink(e.target.value)}
-                        placeholder="https://t.me/gloxtopup_bd"
+                        placeholder="https://t.me/bluetopup_bd"
                         className="w-full min-h-[44px] px-3 rounded-xl bg-[#F5FAFF] border border-[#D9E8F7] text-xs font-bold text-[#0B2A4A]"
                       />
                     </div>
@@ -2214,7 +2214,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         maxLength={80}
                         value={androidAppTitle}
                         onChange={(e) => setAndroidAppTitle(e.target.value)}
-                        placeholder="GLOX TOPUP Android App"
+                        placeholder="BlueTopUp Android App"
                         className="w-full min-h-[44px] px-3 rounded-xl bg-[#F5FAFF] border border-[#D9E8F7] text-xs font-bold text-[#0B2A4A]"
                       />
                     </div>

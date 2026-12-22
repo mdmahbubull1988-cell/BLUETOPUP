@@ -116,7 +116,7 @@ export const AdminAutoDepositSettingsCard: React.FC<AdminAutoDepositSettingsCard
         telegramLink: settings.telegramLink || '',
         helplineNumber: settings.helplineNumber || settings.whatsappNumber,
         androidAppUrl: settings.androidAppUrl || '',
-        androidAppTitle: settings.androidAppTitle || 'GLOX TOPUP Android App',
+        androidAppTitle: settings.androidAppTitle || 'BlueTopUp Android App',
         androidAppNote: settings.androidAppNote || '',
         minWithdrawAmount: settings.minWithdrawAmount,
         withdrawFee: settings.withdrawFee,

@@ -349,7 +349,7 @@ export const AdminAuthGate: React.FC<AdminAuthGateProps> = ({
                     ? 'অ্যাডমিন সিকিউরিটি সেটআপ'
                     : resetMode
                     ? 'অ্যাডমিন পাসওয়ার্ড রিসেট'
-                    : 'GLOX TOPUP অ্যাডমিন ভল্ট'}
+                    : 'BlueTopUp অ্যাডমিন ভল্ট'}
                 </h1>
                 <p className="text-xs text-[#CBE4FF] mt-0.5 leading-snug">
                   ২-স্তরের সুরক্ষিত অ্যাডমিন প্রবেশ পথ

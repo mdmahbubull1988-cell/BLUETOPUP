@@ -1,12 +1,10 @@
 {
-  "projectId": "knotted-purpose-rt8c4",
-  "appId": "1:111875513722:web:8e13bb5deb211a3c114ac3",
-  "apiKey": "AIzaSyDyWD7R4NouRpto-LypxDF_TiyehkgtgJE",
-  "authDomain": "knotted-purpose-rt8c4.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-ee266b64-c26c-4b1a-b497-5de1aac16bd6",
-  "storageBucket": "knotted-purpose-rt8c4.firebasestorage.app",
-  "messagingSenderId": "111875513722",
-  "measurementId": "",
-  "oAuthClientId": "111875513722-q7h20g7vqocp7m2v0q62kpqs2vmltmtc.apps.googleusercontent.com",
-  "recaptchaSiteKey": ""
+  "projectId": "glox-topup",
+  "appId": "1:447249466238:web:de5e107359db43a8e0a92f",
+  "apiKey": "AIzaSyBVfNwFh7ViOlm-xICQxWMHm8cmc4TS7Qc",
+  "authDomain": "glox-topup.firebaseapp.com",
+  "firestoreDatabaseId": "(default)",
+  "storageBucket": "glox-topup.firebasestorage.app",
+  "messagingSenderId": "447249466238",
+  "measurementId": "G-SX3X1YE5K4"
 }

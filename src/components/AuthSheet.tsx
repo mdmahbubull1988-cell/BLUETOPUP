@@ -304,7 +304,7 @@ export const AuthSheet: React.FC<AuthSheetProps> = ({
               </div>
               <div>
                 <p className="text-sm font-extrabold tracking-tight text-white">
-                  GLOX TOPUP
+                  BlueTopUp
                 </p>
                 <p className="text-[11px] text-[#CBE4FF]">
                   নিরাপদ টপ-আপ অ্যাকাউন্ট

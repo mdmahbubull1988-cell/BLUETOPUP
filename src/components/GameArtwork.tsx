@@ -33,7 +33,7 @@ export const BrandWordmark: React.FC<{ compact?: boolean; iconOnly?: boolean }> 
           compact ? 'text-[15px] sm:text-xl' : 'text-lg sm:text-xl'
         }`}
       >
-        GLOX <span className="text-[#1E88E5]">TOPUP</span>
+        BLUE<span className="text-[#1E88E5]">TOPUP</span>
       </span>
     )}
   </span>

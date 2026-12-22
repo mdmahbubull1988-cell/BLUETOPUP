@@ -68,7 +68,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
               <h1 className="text-xl font-extrabold tracking-tight text-white">
                 {requiresPhoneVerification
                   ? 'রেজিস্ট্রেশন সম্পূর্ণ করুন'
-                  : 'GLOX TOPUP লগ ইন ও রেজিস্টার'}
+                  : 'BlueTopUp লগ ইন ও রেজিস্টার'}
               </h1>
               <p className="text-xs text-[#CBE4FF] mt-0.5">
                 {requiresPhoneVerification
