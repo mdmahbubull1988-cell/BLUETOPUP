@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { motion, useReducedMotion } from 'motion/react';
+import { motion, useReducedMotion, useScroll, useSpring } from 'motion/react';
 import {
   createUserWithEmailAndPassword,
   EmailAuthProvider,
@@ -270,6 +270,12 @@ export default function App() {
   const [registrationSignalOpen, setRegistrationSignalOpen] = useState(false);
   const [adminSessionToken, setAdminSessionToken] = useState<string | null>(null);
   const prefersReducedMotion = useReducedMotion();
+  const { scrollYProgress } = useScroll();
+  const smoothScrollScale = useSpring(scrollYProgress, {
+    stiffness: 260,
+    damping: 32,
+    restDelta: 0.001,
+  });
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -5074,8 +5080,18 @@ export default function App() {
         </motion.div>
       </div>
 
+      {/* Sleek animated scroll progress hairline at the very top */}
+      {!prefersReducedMotion && (
+        <motion.div
+          aria-hidden="true"
+          style={{ scaleX: smoothScrollScale }}
+          className="fixed top-0 left-0 right-0 h-[2.5px] origin-left z-50 bg-gradient-to-r from-[#0B4A93] via-[#1472D6] to-[#38BDF8] pointer-events-none"
+        />
+      )}
+
       {/* Main Content Container */}
       <main className="flex-1 min-w-0 max-w-6xl w-full mx-auto px-3 sm:px-6 pt-2.5 pb-24 md:pb-10">
+        <div key={activeTab} className="btu-tab-enter">
         {isSignedIn && profile?.isBlocked && (
           <div className="mb-4 bg-red-50 border border-red-200 rounded-2xl p-4 flex items-start gap-3">
             <Ban className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
@@ -5306,6 +5322,7 @@ export default function App() {
             />
           </Suspense>
         )}
+        </div>
       </main>
 
       {/* Mobile Fixed Bottom Navigation Bar */}

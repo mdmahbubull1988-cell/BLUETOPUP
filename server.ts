@@ -2748,6 +2748,215 @@ async function startServer() {
     }
   });
 
+  // Admin: Direct gallery video upload (MP4/WebM/MOV/OGG, max 25MB)
+  const VIDEO_UPLOAD_DIR = path.resolve(DATA_DIR, 'videos');
+  const ALLOWED_VIDEO_EXT: Record<string, string> = {
+    'video/mp4': 'mp4',
+    'video/webm': 'webm',
+    'video/quicktime': 'mov',
+    'video/ogg': 'ogg',
+  };
+  const VIDEO_MIME_BY_EXT: Record<string, string> = {
+    mp4: 'video/mp4',
+    webm: 'video/webm',
+    mov: 'video/quicktime',
+    ogg: 'video/ogg',
+  };
+
+  app.post(
+    '/api/upload-video',
+    express.raw({
+      type: ['video/*', 'application/octet-stream'],
+      limit: '25mb',
+    }),
+    async (req, res) => {
+      // Require Owner Admin session OR verified Firebase ID token (Owner or active Sub-Admin with tutorials permission)
+      const authStore = readAuthStore();
+      const sessionCheck = verifySessionToken(
+        req.headers.authorization,
+        authStore.tokenVersion
+      );
+      let authorized = sessionCheck.valid;
+
+      if (!authorized) {
+        const authHeader =
+          typeof req.headers.authorization === 'string'
+            ? req.headers.authorization
+            : '';
+        const idToken = authHeader.startsWith('Bearer ')
+          ? authHeader.slice(7).trim()
+          : '';
+        const adminState = getFirebaseAdminState();
+        if (idToken && adminState.configured && adminState.auth) {
+          try {
+            const decoded = await adminState.auth.verifyIdToken(idToken);
+            const email = (decoded.email || '').trim().toLowerCase();
+            if (isAdminGoogleEmail(email)) {
+              authorized = true;
+            } else if (adminState.firestore && email) {
+              const subSnap = await adminState.firestore
+                .collection('subAdmins')
+                .doc(email)
+                .get();
+              if (subSnap.exists) {
+                const sub = subSnap.data() as {
+                  active?: boolean;
+                  permissions?: string[];
+                };
+                if (
+                  sub.active === true &&
+                  (!Array.isArray(sub.permissions) ||
+                    sub.permissions.includes('tutorials'))
+                ) {
+                  authorized = true;
+                }
+              }
+            }
+          } catch {
+            authorized = false;
+          }
+        }
+      }
+
+      if (!authorized) {
+        res.status(403).json({ ok: false, error: 'ভিডিও আপলোডের জন্য অ্যাডমিন অনুমোদন প্রয়োজন।' });
+        return;
+      }
+
+      const rawBuf = req.body;
+      if (!Buffer.isBuffer(rawBuf) || rawBuf.length === 0) {
+        res.status(400).json({ ok: false, error: 'খালি ভিডিও ফাইল। আবার চেষ্টা করুন।' });
+        return;
+      }
+      if (rawBuf.length > 25 * 1024 * 1024) {
+        res.status(413).json({ ok: false, error: 'ভিডিওটি সর্বোচ্চ ২৫ MB হতে হবে।' });
+        return;
+      }
+
+      const contentType = String(req.headers['content-type'] || '')
+        .split(';')[0]
+        .trim()
+        .toLowerCase();
+      const xFileName = String(req.headers['x-video-filename'] || '').toLowerCase();
+      const extFromName = xFileName.match(/\.(mp4|webm|mov|ogg)$/)?.[1] || '';
+      const ext = ALLOWED_VIDEO_EXT[contentType] || extFromName || 'mp4';
+      const safeMime = VIDEO_MIME_BY_EXT[ext] || 'video/mp4';
+
+      // Optional permanent CDN upload via Cloudinary unsigned preset (recommended on Vercel)
+      const cloudName = (process.env.CLOUDINARY_CLOUD_NAME || '').trim();
+      const cloudPreset = (process.env.CLOUDINARY_UPLOAD_PRESET || '').trim();
+      if (cloudName && cloudPreset) {
+        try {
+          const form = new FormData();
+          form.append(
+            'file',
+            new Blob([new Uint8Array(rawBuf)], { type: safeMime }),
+            `tutorial.${ext}`
+          );
+          form.append('upload_preset', cloudPreset);
+          const upResp = await fetch(
+            `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/video/upload`,
+            { method: 'POST', body: form }
+          );
+          const upData = (await upResp.json()) as {
+            secure_url?: string;
+            error?: { message?: string };
+          };
+          if (upResp.ok && upData.secure_url) {
+            res.json({ ok: true, url: upData.secure_url, storage: 'cloudinary' });
+            return;
+          }
+          res.status(502).json({
+            ok: false,
+            error: upData.error?.message || 'ক্লাউড ভিডিও আপলোড ব্যর্থ হয়েছে।',
+          });
+          return;
+        } catch {
+          res.status(502).json({
+            ok: false,
+            error: 'ক্লাউড সার্ভারে সংযোগ দেওয়া যায়নি।',
+          });
+          return;
+        }
+      }
+
+      // Persist locally for self-hosted Node server (AI Studio / VPS)
+      try {
+        fs.mkdirSync(VIDEO_UPLOAD_DIR, { recursive: true });
+        const fileName = `vid_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.${ext}`;
+        const filePath = path.join(VIDEO_UPLOAD_DIR, fileName);
+        fs.writeFileSync(filePath, rawBuf);
+
+        const proto =
+          (typeof req.headers['x-forwarded-proto'] === 'string'
+            ? req.headers['x-forwarded-proto'].split(',')[0].trim()
+            : '') || req.protocol || 'http';
+        const host = req.get('host') || `localhost:${PORT}`;
+        const fullUrl = `${proto}://${host}/api/video/${fileName}`;
+
+        res.json({
+          ok: true,
+          url: fullUrl,
+          fileName,
+          size: rawBuf.length,
+          storage: 'local',
+        });
+      } catch {
+        res.status(500).json({
+          ok: false,
+          error: 'ভিডিও ফাইল সংরক্ষণ করা যায়নি।',
+        });
+      }
+    }
+  );
+
+  // Public HTTP Range video streaming for smooth mobile playback & seeking
+  app.get('/api/video/:filename', (req, res) => {
+    const fileName = String(req.params.filename || '').trim();
+    if (!/^[a-zA-Z0-9_-]{4,80}\.(mp4|webm|mov|ogg)$/i.test(fileName)) {
+      res.status(400).json({ ok: false, error: 'Invalid video file' });
+      return;
+    }
+    const filePath = path.join(VIDEO_UPLOAD_DIR, fileName);
+    if (!fs.existsSync(filePath)) {
+      res.status(404).json({ ok: false, error: 'Video not found' });
+      return;
+    }
+    const stat = fs.statSync(filePath);
+    const total = stat.size;
+    const ext = fileName.split('.').pop()?.toLowerCase() || 'mp4';
+    const mime = VIDEO_MIME_BY_EXT[ext] || 'video/mp4';
+    const range = req.headers.range;
+
+    if (range) {
+      const parts = range.replace(/bytes=/, '').split('-');
+      const start = parseInt(parts[0], 10);
+      const end = parts[1] ? parseInt(parts[1], 10) : total - 1;
+      if (Number.isNaN(start) || start >= total || end >= total || start > end) {
+        res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
+        return;
+      }
+      const chunkSize = end - start + 1;
+      res.writeHead(206, {
+        'Content-Range': `bytes ${start}-${end}/${total}`,
+        'Accept-Ranges': 'bytes',
+        'Content-Length': chunkSize,
+        'Content-Type': mime,
+        'Cache-Control': 'public, max-age=86400',
+      });
+      fs.createReadStream(filePath, { start, end }).pipe(res);
+      return;
+    }
+
+    res.writeHead(200, {
+      'Content-Length': total,
+      'Content-Type': mime,
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'public, max-age=86400',
+    });
+    fs.createReadStream(filePath).pipe(res);
+  });
+
   const httpServer = http.createServer(app);
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {

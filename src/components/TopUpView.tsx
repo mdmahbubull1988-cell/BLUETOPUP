@@ -1,22 +1,30 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   AlertCircle,
   ArrowLeft,
   Check,
   CheckCircle2,
+  ChevronLeft,
   ChevronRight,
   Clock,
+  Headphones,
+  Heart,
   Gem,
   Info,
   Loader2,
   Lock,
+  Maximize2,
+  Search,
+  Share2,
   ShieldCheck,
   ShoppingBag,
   User,
   UserCircle2,
   Wallet,
   X,
+  Zap,
 } from 'lucide-react';
 import { formatTime12h, isStoreCurrentlyActive } from '../data/catalog';
 import type {
@@ -27,6 +35,32 @@ import type {
 } from '../types';
 import { GameTileArt } from './GameArtwork';
 import { useBackHandler } from '../utils/mobileBackHandler';
+
+const FAVORITES_STORAGE_KEY = 'bluetopup_fav_products_v1';
+
+function readSavedFavorites(): string[] {
+  try {
+    const raw = window.localStorage.getItem(FAVORITES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is string => typeof x === 'string')
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeSavedFavorites(ids: string[]) {
+  try {
+    window.localStorage.setItem(
+      FAVORITES_STORAGE_KEY,
+      JSON.stringify(ids.slice(0, 100))
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 interface TopUpViewProps {
   game: GameItem;
@@ -112,6 +146,14 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
   });
   const [orderSheetOpen, setOrderSheetOpen] = useState(false);
   const [sheetStep, setSheetStep] = useState<'form' | 'review'>('form');
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [pkgSearch, setPkgSearch] = useState('');
+
+  const [favorites, setFavorites] = useState<string[]>(() =>
+    typeof window !== 'undefined' ? readSavedFavorites() : []
+  );
+  const [shareCopied, setShareCopied] = useState(false);
+  const [heartAnimKey, setHeartAnimKey] = useState(0);
 
   const [playerUid, setPlayerUid] = useState('');
   const [playerName, setPlayerName] = useState('');
@@ -140,14 +182,14 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
     setSheetStep('form');
   }, [isSubmitting]);
 
+  useBackHandler(lightboxOpen, () => setLightboxOpen(false), 55);
   useBackHandler(orderSheetOpen, closeOrderSheet, 45);
   useBackHandler(
-    Boolean(selectedPkg && !isDirectProductEntry && !orderSheetOpen),
+    Boolean(selectedPkg && !isDirectProductEntry && !orderSheetOpen && !lightboxOpen),
     () => setSelectedPkg(null),
     40
   );
 
-  // Sync product when switching games or direct product link
   useEffect(() => {
     setVerifiedIgn(null);
     setLookupMeta(null);
@@ -155,9 +197,11 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
     setUidError(null);
     setNameError(null);
     setOrderSheetOpen(false);
+    setLightboxOpen(false);
     setSheetStep('form');
     setActiveImageIdx(0);
     setHeroImgFailed(false);
+    setPkgSearch('');
 
     if (initialPackageId) {
       const matched = game.packages.find((p) => p.id === initialPackageId);
@@ -178,8 +222,50 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
   useEffect(() => {
     setActiveImageIdx(0);
     setHeroImgFailed(false);
+    setLightboxOpen(false);
     setSelectedVariant(variantOptions[0] || '');
   }, [selectedPkg?.id, variantOptions]);
+
+  const toggleFavorite = (pkgId: string) => {
+    setHeartAnimKey((k) => k + 1);
+    setFavorites((prev) => {
+      const key = `${game.id}:${pkgId}`;
+      const exists = prev.includes(key);
+      const next = exists ? prev.filter((id) => id !== key) : [key, ...prev];
+      writeSavedFavorites(next);
+      return next;
+    });
+  };
+
+  const isPkgFavorite = (pkgId: string) =>
+    favorites.includes(`${game.id}:${pkgId}`);
+
+  const handleShareProduct = async () => {
+    if (!selectedPkg) return;
+    const shareUrl = `${window.location.origin}/?game=${encodeURIComponent(
+      game.id
+    )}&pkg=${encodeURIComponent(selectedPkg.id)}`;
+    const shareText = `${selectedPkg.name} — ৳${selectedPkg.price} (BlueTopUp)`;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: selectedPkg.name,
+          text: shareText,
+          url: shareUrl,
+        });
+        return;
+      } catch {
+        // User cancelled or share unsupported — fallback to clipboard
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(`${shareText}\n${shareUrl}`);
+      setShareCopied(true);
+      window.setTimeout(() => setShareCopied(false), 1800);
+    } catch {
+      // ignore clipboard denial
+    }
+  };
 
   const runUidLookup = React.useCallback(
     async (
@@ -227,7 +313,6 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
     [onLookupPlayerUid]
   );
 
-  // Auto lookup UID only when the Order Form Sheet is open
   useEffect(() => {
     if (!orderSheetOpen || !game.requiresUidCheck) return;
     const cleaned = playerUid.trim();
@@ -307,6 +392,10 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
       typeof selectedPkg.originalPrice === 'number' &&
       selectedPkg.originalPrice > selectedPkg.price
   );
+  const selectedSavings =
+    selectedPkg && selectedHasDiscount
+      ? Math.max(0, Math.round(selectedPkg.originalPrice! - selectedPkg.price))
+      : 0;
   const selectedDiscountPct =
     selectedPkg && selectedHasDiscount
       ? Math.round(
@@ -315,6 +404,22 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
             100
         )
       : 0;
+
+  const filteredPackages = useMemo(() => {
+    const q = pkgSearch.trim().toLowerCase();
+    if (!q) return game.packages;
+    return game.packages.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        (p.englishName && p.englishName.toLowerCase().includes(q)) ||
+        String(p.price).includes(q)
+    );
+  }, [game.packages, pkgSearch]);
+
+  const siblingPackages = useMemo(() => {
+    if (!selectedPkg) return [];
+    return game.packages.filter((p) => p.id !== selectedPkg.id).slice(0, 8);
+  }, [game.packages, selectedPkg]);
 
   const handleProceedToReview = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -372,7 +477,7 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
   const availableCount = game.packages.filter((p) => p.inStock !== false).length;
 
   return (
-    <div className={`${selectedPkg ? 'pb-32 md:pb-10' : 'pb-12 md:pb-10'} space-y-5`}>
+    <div className={`${selectedPkg ? 'pb-32 md:pb-28' : 'pb-12 md:pb-10'} space-y-5`}>
       {/* Clean Header Bar */}
       <motion.div
         initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: -6 }}
@@ -422,40 +527,89 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
             </span>
           </p>
         </div>
+
+        {selectedPkg && (
+          <div className="flex items-center gap-1.5 shrink-0">
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.9 }}
+              onClick={() => toggleFavorite(selectedPkg.id)}
+              aria-label="Save to favorites"
+              className={`w-10 h-10 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${
+                isPkgFavorite(selectedPkg.id)
+                  ? 'bg-rose-50 border-rose-200 text-rose-500'
+                  : 'bg-white border-[#DCEAF8] text-[#526A84] hover:text-rose-500'
+              }`}
+            >
+              <Heart
+                key={heartAnimKey}
+                className={`w-4.5 h-4.5 ${
+                  isPkgFavorite(selectedPkg.id)
+                    ? 'fill-rose-500 btu-heart-pop'
+                    : ''
+                }`}
+              />
+            </motion.button>
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.9 }}
+              onClick={() => void handleShareProduct()}
+              aria-label="Share product"
+              className="w-10 h-10 rounded-xl bg-white border border-[#DCEAF8] text-[#526A84] hover:text-[#1472D6] hover:bg-[#EEF6FE] flex items-center justify-center transition-colors cursor-pointer"
+            >
+              {shareCopied ? (
+                <Check className="w-4.5 h-4.5 text-[#0F8A4D]" />
+              ) : (
+                <Share2 className="w-4.5 h-4.5" />
+              )}
+            </motion.button>
+          </div>
+        )}
       </motion.div>
 
-      {/* VIEW 1: Clean Organized Package Grid (when browsing a game category) */}
+      {/* VIEW 1: Clean Organized Package Grid */}
       {!selectedPkg ? (
         <motion.section
           key="catalog-grid"
-          initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 8 }}
+          initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
           className="space-y-5"
         >
           <div className="space-y-3.5">
-            <div className="flex items-end justify-between gap-2 px-0.5">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2.5 px-0.5">
               <div>
                 <h2 className="text-sm sm:text-base font-extrabold text-[#0B2A4A]">
                   প্যাকেজ বেছে নিন
                 </h2>
                 <p className="text-xs text-[#526A84] mt-0.5">
-                  বিস্তারিত দেখতে যেকোনো প্যাকেজে ক্লিক করুন
+                  বিস্তারিত দেখতে যেকোনো প্যাকেজে ক্লিক করুন · {availableCount} টি চালু
                 </p>
               </div>
-              <span className="text-xs text-[#526A84] font-medium tabular-nums shrink-0">
-                {availableCount} টি চালু
-              </span>
+
+              {game.packages.length > 6 && (
+                <div className="relative w-full sm:w-60">
+                  <Search className="w-4 h-4 text-[#7E93A9] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={pkgSearch}
+                    onChange={(e) => setPkgSearch(e.target.value)}
+                    placeholder="প্যাকেজ বা দাম খুঁজুন..."
+                    className="w-full min-h-[40px] pl-9 pr-3 rounded-xl bg-white border border-[#DCEAF8] text-xs font-medium text-[#0B2A4A] placeholder:text-[#8AA0B5] focus:outline-none focus:border-[#1472D6]"
+                  />
+                </div>
+              )}
             </div>
 
-            {game.packages.length === 0 ? (
+            {filteredPackages.length === 0 ? (
               <div className="bg-white border border-[#DCEAF8] rounded-2xl p-10 text-center text-sm text-[#526A84]">
-                এই মুহূর্তে কোনো প্যাকেজ যুক্ত করা নেই।
+                কোনো প্যাকেজ পাওয়া যায়নি।
               </div>
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
-                {game.packages.map((pkg, idx) => {
+                {filteredPackages.map((pkg, idx) => {
                   const outOfStock = pkg.inStock === false;
+                  const fav = isPkgFavorite(pkg.id);
                   const hasDiscount =
                     typeof pkg.originalPrice === 'number' &&
                     pkg.originalPrice > pkg.price;
@@ -466,20 +620,20 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
                       type="button"
                       disabled={outOfStock}
                       initial={
-                        prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 10 }
+                        prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 12 }
                       }
                       animate={{ opacity: 1, y: 0 }}
                       transition={{
-                        duration: 0.24,
-                        delay: Math.min(idx * 0.02, 0.18),
+                        duration: 0.28,
+                        delay: Math.min(idx * 0.025, 0.22),
                         ease: [0.22, 1, 0.36, 1],
                       }}
                       whileTap={outOfStock ? undefined : { scale: 0.97 }}
                       onClick={() => setSelectedPkg(pkg)}
-                      className={`group text-left rounded-2xl p-3.5 sm:p-4 border transition-all flex flex-col justify-between min-h-[126px] ${
+                      className={`group text-left rounded-2xl p-3.5 sm:p-4 border flex flex-col justify-between min-h-[132px] ${
                         outOfStock
                           ? 'border-[#E5ECF4] bg-[#F8FAFC] opacity-60 cursor-not-allowed'
-                          : 'border-[#DCEAF8] bg-white hover:border-[#7CB8F2] hover:shadow-[0_6px_20px_rgba(20,114,214,0.09)] cursor-pointer'
+                          : 'btu-card-lift border-[#DCEAF8] bg-white hover:border-[#7CB8F2] cursor-pointer'
                       }`}
                     >
                       <div className="space-y-2.5">
@@ -490,11 +644,16 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
                             outOfStock={outOfStock}
                             size="grid"
                           />
-                          {!outOfStock && (pkg.offerBadge || pkg.isFlashSale) && (
-                            <span className="text-[10px] font-bold text-[#0F8A4D] text-right leading-tight line-clamp-2 max-w-[82px]">
-                              {pkg.offerBadge || 'স্পেশাল'}
-                            </span>
-                          )}
+                          <div className="flex flex-col items-end gap-1">
+                            {fav && (
+                              <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-500" />
+                            )}
+                            {!outOfStock && (pkg.offerBadge || pkg.isFlashSale) && (
+                              <span className="text-[10px] font-bold text-[#0F8A4D] text-right leading-tight line-clamp-2 max-w-[78px]">
+                                {pkg.offerBadge || 'স্পেশাল'}
+                              </span>
+                            )}
+                          </div>
                         </div>
 
                         <div className="min-w-0">
@@ -576,36 +735,103 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
           </div>
         </motion.section>
       ) : (
-        /* VIEW 2: Clean Product Detail Page (NO inline order form — only "অর্ডার করুন" button!) */
+        /* VIEW 2: Polished Product Detail Page (NO inline order form — only "অর্ডার করুন" button!) */
         <motion.section
           key={`product-detail-${selectedPkg.id}`}
-          initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 10 }}
+          initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
-          className="space-y-4"
+          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+          className="space-y-5"
         >
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* Left: Crisp Product Image Gallery */}
-            <div className="lg:col-span-6 bg-white border border-[#DCEAF8] rounded-2xl p-3.5 sm:p-4 space-y-3">
-              <div className="w-full aspect-[4/3] sm:aspect-[16/11] rounded-xl overflow-hidden bg-[#F5FAFF] border border-[#E6F0FB] flex items-center justify-center">
-                {activePreviewImage && !heroImgFailed ? (
-                  <img
-                    src={activePreviewImage}
-                    alt={selectedPkg.name}
-                    loading="eager"
-                    decoding="async"
-                    fetchPriority="high"
-                    referrerPolicy="no-referrer"
-                    onError={() => setHeroImgFailed(true)}
-                    className="w-full h-full object-contain"
-                  />
-                ) : (
-                  <GameTileArt
-                    shortCode={game.shortCode}
-                    from={game.gradientFrom}
-                    to={game.gradientTo}
-                    imageUrl={game.imageUrl}
-                  />
+            {/* Left: Premium Interactive Image Gallery with Arrows + Zoom Lightbox */}
+            <div className="lg:col-span-6 bg-white border border-[#DCEAF8] rounded-3xl p-3.5 sm:p-4 shadow-xs space-y-3">
+              <div className="relative group w-full aspect-[4/3] sm:aspect-[16/11] rounded-2xl overflow-hidden bg-gradient-to-br from-[#F4F9FF] via-white to-[#EAF4FE] border border-[#E5EFFA] flex items-center justify-center">
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={`${selectedPkg.id}-img-${activeImageIdx}`}
+                    initial={
+                      prefersReducedMotion
+                        ? { opacity: 1 }
+                        : { opacity: 0, scale: 1.03 }
+                    }
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0 }}
+                    transition={{ duration: 0.22 }}
+                    className="w-full h-full flex items-center justify-center"
+                  >
+                    {activePreviewImage && !heroImgFailed ? (
+                      <img
+                        src={activePreviewImage}
+                        alt={selectedPkg.name}
+                        loading="eager"
+                        decoding="async"
+                        fetchPriority="high"
+                        referrerPolicy="no-referrer"
+                        onError={() => setHeroImgFailed(true)}
+                        onClick={() => setLightboxOpen(true)}
+                        className="w-full h-full object-contain cursor-zoom-in"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center p-6">
+                        <div className="btu-float w-32 h-32 sm:w-40 sm:h-40 rounded-3xl overflow-hidden shadow-lg ring-4 ring-white">
+                          <GameTileArt
+                            shortCode={game.shortCode}
+                            from={game.gradientFrom}
+                            to={game.gradientTo}
+                            imageUrl={game.imageUrl}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </motion.div>
+                </AnimatePresence>
+
+                {selectedImages.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      aria-label="Previous image"
+                      onClick={() => {
+                        setHeroImgFailed(false);
+                        setActiveImageIdx(
+                          (prev) =>
+                            (prev - 1 + selectedImages.length) %
+                            selectedImages.length
+                        );
+                      }}
+                      className="absolute left-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/90 hover:bg-white border border-[#DCEAF8] text-[#0B2A4A] shadow-sm flex items-center justify-center cursor-pointer transition-transform active:scale-95"
+                    >
+                      <ChevronLeft className="w-4.5 h-4.5" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Next image"
+                      onClick={() => {
+                        setHeroImgFailed(false);
+                        setActiveImageIdx(
+                          (prev) => (prev + 1) % selectedImages.length
+                        );
+                      }}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/90 hover:bg-white border border-[#DCEAF8] text-[#0B2A4A] shadow-sm flex items-center justify-center cursor-pointer transition-transform active:scale-95"
+                    >
+                      <ChevronRight className="w-4.5 h-4.5" />
+                    </button>
+                    <span className="absolute bottom-2.5 left-3 text-[11px] font-bold font-mono-num text-[#0B2A4A] bg-white/88 backdrop-blur-xs border border-[#DCEAF8] px-2 py-0.5 rounded-lg tabular-nums">
+                      {activeImageIdx + 1} / {selectedImages.length}
+                    </span>
+                  </>
+                )}
+
+                {activePreviewImage && !heroImgFailed && (
+                  <button
+                    type="button"
+                    aria-label="Zoom image"
+                    onClick={() => setLightboxOpen(true)}
+                    className="absolute bottom-2.5 right-3 w-8 h-8 rounded-lg bg-white/88 backdrop-blur-xs border border-[#DCEAF8] text-[#526A84] hover:text-[#1472D6] flex items-center justify-center cursor-pointer transition-colors"
+                  >
+                    <Maximize2 className="w-3.5 h-3.5" />
+                  </button>
                 )}
               </div>
 
@@ -621,8 +847,8 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
                       }}
                       className={`w-16 h-16 rounded-xl overflow-hidden border-2 shrink-0 cursor-pointer bg-[#F5FAFF] transition-all ${
                         idx === activeImageIdx
-                          ? 'border-[#1472D6] ring-2 ring-[#1472D6]/15'
-                          : 'border-[#DCEAF8] opacity-75 hover:opacity-100'
+                          ? 'border-[#1472D6] ring-2 ring-[#1472D6]/20 scale-[1.02]'
+                          : 'border-[#DCEAF8] opacity-70 hover:opacity-100'
                       }`}
                     >
                       <img
@@ -639,9 +865,9 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
               )}
             </div>
 
-            {/* Right: Clean Product Info + Variants + Prominent "অর্ডার করুন" Button */}
+            {/* Right: Crisp Product Details, Variants, Trust Strip & Shimmering "অর্ডার করুন" */}
             <div className="lg:col-span-6 space-y-4">
-              <div className="bg-white border border-[#DCEAF8] rounded-2xl p-4 sm:p-6 space-y-4">
+              <div className="bg-white border border-[#DCEAF8] rounded-3xl p-5 sm:p-6 shadow-xs space-y-5">
                 <div className="space-y-1.5">
                   <p className="text-xs font-semibold text-[#607790]">
                     {game.name}
@@ -650,7 +876,7 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
                       ? ` · ${selectedPkg.offerBadge || 'স্পেশাল অফার'}`
                       : ''}
                   </p>
-                  <h2 className="text-lg sm:text-2xl font-extrabold text-[#0B2A4A] leading-snug">
+                  <h2 className="text-xl sm:text-2xl font-extrabold text-[#0B2A4A] leading-snug tracking-tight">
                     {selectedPkg.name}
                   </h2>
                   {(selectedPkg.englishName || selectedPkg.sku) && (
@@ -665,24 +891,53 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
                   )}
                 </div>
 
-                {/* Price Block */}
-                <div className="flex items-baseline gap-2.5 pt-1">
-                  <span className="font-mono-num text-2xl sm:text-3xl font-extrabold text-[#1472D6] tabular-nums">
-                    ৳{selectedPkg.price}
-                  </span>
-                  {selectedHasDiscount && (
-                    <>
+                {/* Price + Savings Block */}
+                <div className="flex flex-wrap items-baseline justify-between gap-2 pb-4 border-b border-[#EDF3FA]">
+                  <div className="flex items-baseline gap-2.5">
+                    <span className="font-mono-num text-3xl sm:text-4xl font-extrabold text-[#1472D6] tabular-nums tracking-tight">
+                      ৳{selectedPkg.price}
+                    </span>
+                    {selectedHasDiscount && (
                       <span className="font-mono-num text-sm text-[#8CA0B5] line-through tabular-nums">
                         ৳{selectedPkg.originalPrice}
                       </span>
-                      <span className="text-xs font-bold text-[#0F8A4D] tabular-nums">
-                        -{selectedDiscountPct}% ছাড়
-                      </span>
-                    </>
+                    )}
+                  </div>
+                  {selectedHasDiscount && selectedSavings > 0 && (
+                    <span className="text-xs font-bold text-[#0F8A4D] tabular-nums">
+                      সাশ্রয় ৳{selectedSavings} (-{selectedDiscountPct}%)
+                    </span>
                   )}
                 </div>
 
-                {/* Clean Meta Row */}
+                {/* Clean 3-Point Trust & Speed Strip (unboxed, hairline-separated) */}
+                <div className="grid grid-cols-3 divide-x divide-[#EDF3FA] text-center">
+                  <div className="px-2 space-y-1">
+                    <Zap className="w-4 h-4 text-[#1472D6] mx-auto" />
+                    <p className="text-[11px] font-bold text-[#0B2A4A]">
+                      দ্রুত ডেলিভারি
+                    </p>
+                    <p className="text-[10px] text-[#607790] tabular-nums">
+                      সর্বোচ্চ {storeSettings.slaMinutes} মি.
+                    </p>
+                  </div>
+                  <div className="px-2 space-y-1">
+                    <ShieldCheck className="w-4 h-4 text-[#0F8A4D] mx-auto" />
+                    <p className="text-[11px] font-bold text-[#0B2A4A]">
+                      নিরাপদ হোল্ড
+                    </p>
+                    <p className="text-[10px] text-[#607790]">অটো রিফান্ড</p>
+                  </div>
+                  <div className="px-2 space-y-1">
+                    <Headphones className="w-4 h-4 text-[#1472D6] mx-auto" />
+                    <p className="text-[11px] font-bold text-[#0B2A4A]">
+                      ২৪/৭ সাপোর্ট
+                    </p>
+                    <p className="text-[10px] text-[#607790]">লাইভ ও AI</p>
+                  </div>
+                </div>
+
+                {/* Meta Row */}
                 {(selectedPkg.specLabel ||
                   typeof selectedPkg.stockCount === 'number' ||
                   selectedOutOfStock) && (
@@ -708,7 +963,7 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
                   </div>
                 )}
 
-                {/* Variant Selector (if applicable) */}
+                {/* Variant Selector */}
                 {variantOptions.length > 0 && (
                   <div className="space-y-2 pt-3 border-t border-[#EDF3FA]">
                     <p className="text-xs font-bold text-[#0B2A4A]">
@@ -748,14 +1003,16 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
                   </div>
                 )}
 
-                {/* Desktop Primary "অর্ডার করুন" Button */}
+                {/* Desktop Shimmering "অর্ডার করুন" Button */}
                 <div className="hidden md:block pt-3 border-t border-[#EDF3FA]">
                   <motion.button
                     type="button"
                     whileTap={selectedOutOfStock ? undefined : { scale: 0.98 }}
                     disabled={selectedOutOfStock}
                     onClick={handleOpenOrderForm}
-                    className="w-full min-h-[52px] rounded-xl bg-[#1472D6] hover:bg-[#0F5FB5] disabled:bg-[#B8CCE0] disabled:cursor-not-allowed text-white font-extrabold text-base flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
+                    className={`${
+                      selectedOutOfStock ? '' : 'btu-shimmer-cta'
+                    } w-full min-h-[54px] rounded-2xl bg-gradient-to-r from-[#0F65C4] to-[#1E88E5] hover:from-[#0B53A6] hover:to-[#1472D6] disabled:from-[#B8CCE0] disabled:to-[#B8CCE0] disabled:cursor-not-allowed text-white font-extrabold text-base flex items-center justify-center gap-2 shadow-[0_8px_22px_rgba(20,114,214,0.28)] cursor-pointer transition-colors`}
                   >
                     <ShoppingBag className="w-5 h-5" />
                     {selectedOutOfStock
@@ -765,65 +1022,175 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
                 </div>
               </div>
 
-              {/* Clean Protection & Rules Box */}
-              <div className="bg-[#F4F9FF] border border-[#DCEAF8] rounded-2xl p-4 space-y-3">
-                <div className="flex items-start gap-2.5">
-                  <ShieldCheck className="w-4.5 h-4.5 text-[#0F8A4D] shrink-0 mt-0.5" />
-                  <p className="text-xs text-[#35516E] leading-relaxed">
-                    <strong className="text-[#0B2A4A]">
-                      {storeSettings.slaMinutes} মিনিট মানি-ব্যাক গ্যারান্টি:
-                    </strong>{' '}
-                    অর্ডার দিলে টাকা নিরাপদে হোল্ড থাকে। অ্যাডমিন কনফার্ম করলে তবেই চার্জ হয়; বাতিল হলে বা সময় পেরোলে অটো ফেরত আসে।
-                  </p>
-                </div>
-                <div className="pt-2.5 border-t border-[#DCEAF8] flex items-start gap-2.5">
-                  <Info className="w-4 h-4 text-[#1472D6] shrink-0 mt-0.5" />
-                  <p className="text-xs text-[#35516E] leading-relaxed">
-                    {game.rules}
-                  </p>
-                </div>
+              {/* Clean Game Rules Notice */}
+              <div className="bg-[#F4F9FF] border border-[#DCEAF8] rounded-2xl p-4 flex items-start gap-2.5">
+                <Info className="w-4 h-4 text-[#1472D6] shrink-0 mt-0.5" />
+                <p className="text-xs text-[#35516E] leading-relaxed">
+                  {game.rules}
+                </p>
               </div>
-
-              {/* Switch back to other packages of the same game if browsing */}
-              {!isDirectProductEntry && game.packages.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedPkg(null)}
-                  className="text-xs font-bold text-[#1472D6] hover:underline px-1 cursor-pointer inline-flex items-center gap-1"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  অন্যান্য প্যাকেজ দেখুন
-                </button>
-              )}
             </div>
           </div>
+
+          {/* Unlocked Feature: Quick Related Packages Switcher */}
+          {siblingPackages.length > 0 && (
+            <div className="space-y-2.5 pt-1">
+              <div className="flex items-center justify-between gap-2 px-0.5">
+                <h3 className="text-sm font-extrabold text-[#0B2A4A]">
+                  এই গেমের আরও প্যাকেজ
+                </h3>
+                {!isDirectProductEntry && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPkg(null)}
+                    className="text-xs font-bold text-[#1472D6] hover:underline cursor-pointer"
+                  >
+                    সব দেখুন
+                  </button>
+                )}
+              </div>
+              <div className="flex gap-2.5 overflow-x-auto pb-1.5 -mx-1 px-1">
+                {siblingPackages.map((sib) => {
+                  const sibOut = sib.inStock === false;
+                  return (
+                    <button
+                      key={sib.id}
+                      type="button"
+                      disabled={sibOut}
+                      onClick={() => {
+                        setSelectedPkg(sib);
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      className={`btu-card-lift shrink-0 w-40 text-left rounded-2xl p-3 border transition-colors ${
+                        sibOut
+                          ? 'bg-[#F8FAFC] border-[#E5ECF4] opacity-55 cursor-not-allowed'
+                          : 'bg-white border-[#DCEAF8] hover:border-[#7CB8F2] cursor-pointer'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <PackageThumbnail
+                          src={sib.images?.[0]}
+                          alt={sib.name}
+                          outOfStock={sibOut}
+                          size="grid"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#0B2A4A] truncate">
+                            {sib.name}
+                          </p>
+                          <p className="font-mono-num text-xs font-extrabold text-[#1472D6] tabular-nums mt-0.5">
+                            ৳{sib.price}
+                          </p>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </motion.section>
       )}
 
-      {/* Mobile Sticky "অর্ডার করুন" Bar (ONLY shown on Product Detail View when form is closed) */}
-      {selectedPkg && !orderSheetOpen && (
-        <div className="md:hidden fixed left-0 right-0 bottom-14 z-30 bg-white/95 backdrop-blur-md border-t border-[#DCEAF8] px-4 py-2.5 flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <span className="block text-[11px] text-[#526A84] truncate">
-              {displayPackageName}
-            </span>
-            <span className="font-mono-num text-base font-extrabold text-[#1472D6] tabular-nums">
-              ৳{selectedPkg.price}
-            </span>
-          </div>
+      {/* Always-Visible Fixed "অর্ডার করুন" Dock Bar (Portaled to body so transforms never break position:fixed) */}
+      {typeof document !== 'undefined' &&
+        selectedPkg &&
+        !orderSheetOpen &&
+        !lightboxOpen &&
+        createPortal(
+          <div className="fixed left-0 right-0 bottom-14 md:bottom-5 z-40 px-0 md:px-6 pointer-events-none">
+            <div className="pointer-events-auto mx-auto w-full md:max-w-3xl bg-white/95 backdrop-blur-xl border-t md:border border-[#CFE3F9] md:rounded-2xl shadow-[0_-6px_26px_rgba(11,42,74,0.10)] md:shadow-[0_14px_38px_rgba(11,42,74,0.18)] px-3.5 sm:px-5 py-2.5 sm:py-3 flex items-center justify-between gap-3">
+              {/* Price & Selected Package Summary */}
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div className="hidden sm:block shrink-0">
+                  <PackageThumbnail
+                    src={selectedPkg.images?.[0]}
+                    alt={selectedPkg.name}
+                    outOfStock={selectedOutOfStock}
+                    size="grid"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <span className="block text-[11px] sm:text-xs font-semibold text-[#526A84] truncate">
+                    {displayPackageName}
+                  </span>
+                  <div className="flex items-baseline gap-1.5 sm:gap-2">
+                    <span className="font-mono-num text-lg sm:text-xl font-extrabold text-[#1472D6] tabular-nums leading-tight">
+                      ৳{selectedPkg.price}
+                    </span>
+                    {selectedHasDiscount && (
+                      <>
+                        <span className="hidden sm:inline font-mono-num text-xs text-[#8CA0B5] line-through tabular-nums">
+                          ৳{selectedPkg.originalPrice}
+                        </span>
+                        <span className="text-[10px] sm:text-[11px] font-bold text-[#0F8A4D] tabular-nums">
+                          -{selectedDiscountPct}%
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
 
-          <motion.button
-            type="button"
-            whileTap={selectedOutOfStock ? undefined : { scale: 0.96 }}
-            disabled={selectedOutOfStock}
-            onClick={handleOpenOrderForm}
-            className="flex-1 max-w-[200px] min-h-[46px] px-4 rounded-xl bg-[#1472D6] hover:bg-[#0F5FB5] disabled:bg-[#B8CCE0] text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
+              {/* Standout Designed "অর্ডার করুন" CTA Button */}
+              <motion.button
+                type="button"
+                whileTap={selectedOutOfStock ? undefined : { scale: 0.96 }}
+                disabled={selectedOutOfStock}
+                onClick={handleOpenOrderForm}
+                className={`${
+                  selectedOutOfStock
+                    ? 'bg-[#B8CCE0] cursor-not-allowed'
+                    : 'btu-shimmer-cta bg-gradient-to-r from-[#0B4A93] via-[#1472D6] to-[#1E88E5] hover:from-[#093C78] hover:via-[#0F61BA] hover:to-[#1472D6] shadow-[0_8px_22px_rgba(20,114,214,0.38)] ring-1 ring-white/30 cursor-pointer'
+                } shrink-0 min-w-[168px] sm:min-w-[215px] min-h-[48px] sm:min-h-[50px] px-4 sm:px-5 rounded-2xl text-white font-extrabold text-sm sm:text-[15px] flex items-center justify-between gap-2.5 transition-all`}
+              >
+                <span className="w-7 h-7 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+                  <ShoppingBag className="w-4 h-4 text-white" />
+                </span>
+                <span className="flex-1 text-center tracking-wide whitespace-nowrap">
+                  {selectedOutOfStock ? 'স্টক শেষ' : 'অর্ডার করুন'}
+                </span>
+                {!selectedOutOfStock && (
+                  <ChevronRight className="w-4 h-4 text-white/90 btu-arrow-nudge shrink-0" />
+                )}
+              </motion.button>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Fullscreen Image Lightbox */}
+      <AnimatePresence>
+        {lightboxOpen && activePreviewImage && !heroImgFailed && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            onClick={() => setLightboxOpen(false)}
+            className="fixed inset-0 z-50 bg-[#05182E]/92 backdrop-blur-sm flex items-center justify-center p-4"
           >
-            <ShoppingBag className="w-4 h-4 shrink-0" />
-            <span>{selectedOutOfStock ? 'স্টক শেষ' : 'অর্ডার করুন'}</span>
-          </motion.button>
-        </div>
-      )}
+            <button
+              type="button"
+              aria-label="Close zoom"
+              onClick={() => setLightboxOpen(false)}
+              className="absolute top-4 right-4 w-11 h-11 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <motion.img
+              initial={{ scale: 0.92, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.94, opacity: 0 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+              src={activePreviewImage}
+              alt={selectedPkg?.name || 'Product image'}
+              onClick={(e) => e.stopPropagation()}
+              className="max-w-full max-h-[85dvh] rounded-2xl object-contain shadow-2xl"
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Dedicated Order Form Sheet / Modal — Opens ONLY when user clicks "অর্ডার করুন" */}
       <AnimatePresence>
@@ -1112,7 +1479,7 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
                       type="submit"
                       form="bluetopup-order-form"
                       disabled={isSubmitting}
-                      className="w-full min-h-[48px] rounded-xl bg-[#1472D6] hover:bg-[#0F5FB5] disabled:opacity-60 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
+                      className="btu-shimmer-cta w-full min-h-[48px] rounded-xl bg-[#1472D6] hover:bg-[#0F5FB5] disabled:opacity-60 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
                     >
                       {!isSignedIn ? (
                         <>
@@ -1141,7 +1508,7 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
                       type="button"
                       disabled={isSubmitting}
                       onClick={handleFinalSubmit}
-                      className="col-span-3 min-h-[48px] rounded-xl bg-[#1472D6] hover:bg-[#0F5FB5] disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
+                      className="btu-shimmer-cta col-span-3 min-h-[48px] rounded-xl bg-[#1472D6] hover:bg-[#0F5FB5] disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
                     >
                       {isSubmitting ? (
                         <>

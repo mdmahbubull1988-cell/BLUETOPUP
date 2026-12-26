@@ -65,8 +65,11 @@ export function parseTutorialVideoUrl(rawUrl: string): ParsedVideoSource | null 
     };
   }
 
-  // Direct MP4 / WebM / OGG HTTPS video URL
-  if (parsed.protocol === 'https:' && /\.(mp4|webm|ogg|mov)(\?.*)?$/i.test(parsed.pathname)) {
+  // Direct MP4 / WebM / OGG / MOV video URL (including /api/video/* uploads)
+  if (
+    (parsed.protocol === 'https:' || parsed.hostname === 'localhost' || parsed.pathname.startsWith('/api/video/')) &&
+    /\.(mp4|webm|ogg|mov)(\?.*)?$/i.test(parsed.pathname)
+  ) {
     return {
       kind: 'direct',
       srcUrl: parsed.toString(),
