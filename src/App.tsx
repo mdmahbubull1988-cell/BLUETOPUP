@@ -1267,7 +1267,7 @@ export default function App() {
     };
   }, [authReady, isAdmin, isOwnerAdmin, activeTab]);
 
-  // Auto-seed any missing spinConfig docs once when Admin opens the app so all 3 giveaway games work immediately
+  // Auto-seed any missing spinConfig docs and default giveawayVault (enabled: true) once when Admin opens the app
   useEffect(() => {
     if (!authReady || !isAdmin) return;
     let cancelled = false;
@@ -1288,11 +1288,30 @@ export default function App() {
           // non-fatal
         }
       }
+      if (isOwnerAdmin && !cancelled) {
+        try {
+          const vaultRef = doc(db, 'giveawayVault', 'shared');
+          const vaultSnap = await getDoc(vaultRef);
+          if (!vaultSnap.exists() && !cancelled) {
+            await setDoc(vaultRef, {
+              id: 'shared',
+              balance: 0,
+              totalFunded: 0,
+              totalPaidOut: 0,
+              maxSinglePrize: 100,
+              enabled: true,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        } catch {
+          // non-fatal (e.g. if updated firestore.rules not yet published)
+        }
+      }
     })();
     return () => {
       cancelled = true;
     };
-  }, [authReady, isAdmin]);
+  }, [authReady, isAdmin, isOwnerAdmin]);
 
   // User Cancel Pending Order / Claim Money-Back Refund
   const handleCancelOrder = useCallback(
