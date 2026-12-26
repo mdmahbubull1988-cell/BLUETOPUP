@@ -329,15 +329,66 @@ export function canShowBrowserNotifications(): boolean {
   return typeof window !== 'undefined' && 'Notification' in window;
 }
 
-export function sendAdminBrowserNotification(title: string, body: string): void {
+export async function requestAdminNotificationPermission(): Promise<NotificationPermission | 'unsupported'> {
+  if (!canShowBrowserNotifications()) return 'unsupported';
+  if (Notification.permission === 'granted') return 'granted';
+  if (Notification.permission === 'denied') return 'denied';
+  try {
+    return await Notification.requestPermission();
+  } catch {
+    return 'denied';
+  }
+}
+
+export function sendAdminBrowserNotification(
+  title: string,
+  body: string,
+  opts?: { tag?: string; urgent?: boolean }
+): void {
   if (!canShowBrowserNotifications()) return;
   if (Notification.permission !== 'granted') return;
+  const tag = opts?.tag || 'bluetopup-admin-pending';
+  const vibratePattern = opts?.urgent
+    ? [450, 140, 450, 140, 650, 140, 450]
+    : [300, 100, 300];
+  const notificationOptions: NotificationOptions & {
+    vibrate?: number[];
+    renotify?: boolean;
+  } = {
+    body,
+    icon: '/pwa-192x192.png',
+    badge: '/pwa-192x192.png',
+    tag,
+    renotify: true,
+    requireInteraction: true,
+    silent: false,
+    vibrate: vibratePattern,
+    data: { url: '/?tab=admin' },
+  };
+
+  // Prefer Service Worker showNotification so Android Chrome pops up with vibration even in background!
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+    void navigator.serviceWorker
+      .getRegistration()
+      .then((reg) => {
+        if (reg && typeof reg.showNotification === 'function') {
+          return reg.showNotification(title, notificationOptions);
+        }
+        new Notification(title, notificationOptions);
+        return undefined;
+      })
+      .catch(() => {
+        try {
+          new Notification(title, notificationOptions);
+        } catch {
+          // Ignore unsupported constructor on certain mobile browsers
+        }
+      });
+    return;
+  }
+
   try {
-    new Notification(title, {
-      body,
-      icon: '/pwa-192x192.png',
-      tag: 'bluetopup-admin-pending',
-    });
+    new Notification(title, notificationOptions);
   } catch {
     // Ignore unsupported Notification constructor (e.g. certain mobile browsers)
   }

@@ -67,6 +67,10 @@ import { HomeView } from './components/HomeView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallBanner';
 import { SupportChatModal } from './components/SupportChatModal';
 import { SupportFab } from './components/SupportFab';
+import {
+  AiSupportModal,
+  type AiCustomerContextPayload,
+} from './components/AiSupportModal';
 import { consumeTopBackHandler, useBackHandler } from './utils/mobileBackHandler';
 
 const AccountView = lazy(() =>
@@ -169,6 +173,15 @@ import type {
   WalletTransaction,
   WalletWithdrawal,
 } from './types';
+import {
+  DEFAULT_SUB_ADMIN_PERMISSIONS,
+  type SubAdminPermissionKey,
+} from './types';
+import {
+  loadAdminSoundPrefs,
+  playAdminAlertSound,
+  sendAdminBrowserNotification,
+} from './utils/adminAlertAudio';
 
 function toMillis(ts: unknown): number {
   if (!ts) return 0;
@@ -262,6 +275,7 @@ export default function App() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [supportModalOpen, setSupportModalOpen] = useState(false);
   const [supportChatOpen, setSupportChatOpen] = useState(false);
+  const [aiSupportOpen, setAiSupportOpen] = useState(false);
   const [mySupportThread, setMySupportThread] = useState<SupportThread | null>(null);
   const [adminSupportThreads, setAdminSupportThreads] = useState<SupportThread[]>([]);
   const [installModalOpen, setInstallModalOpen] = useState(false);
@@ -816,6 +830,13 @@ export default function App() {
   );
   const isAdmin = isOwnerAdmin || isSubAdminUser;
   const adminRole: AdminRole = isOwnerAdmin ? 'owner' : 'sub_admin';
+  const activeSubAdminPermissions = useMemo<SubAdminPermissionKey[] | undefined>(() => {
+    if (isOwnerAdmin) return undefined;
+    if (ownSubAdminDoc && Array.isArray(ownSubAdminDoc.permissions)) {
+      return ownSubAdminDoc.permissions;
+    }
+    return DEFAULT_SUB_ADMIN_PERMISSIONS;
+  }, [isOwnerAdmin, ownSubAdminDoc]);
 
   // Read own subAdmin record (1 tiny doc read) for non-owner verified Google users
   useEffect(() => {
@@ -1091,9 +1112,9 @@ export default function App() {
     return () => unsub();
   }, [authReady, uid]);
 
-  // Subscribe to Admin Queues when inside the Admin Portal (Owner gets full access; Sub-Admin gets operational queues only)
+  // Keep live Admin/Vice-Admin queues active even outside the Admin tab so background order/deposit/message alarms always fire!
   useEffect(() => {
-    if (!authReady || !isAdmin || activeTab !== 'admin') return;
+    if (!authReady || !isAdmin) return;
 
     const unsubAdminOrders = onSnapshot(
       query(collection(db, 'orders'), limit(100)),
@@ -1265,7 +1286,128 @@ export default function App() {
       unsubAuditLogs();
       unsubSupportThreads();
     };
-  }, [authReady, isAdmin, isOwnerAdmin, activeTab]);
+  }, [authReady, isAdmin, isOwnerAdmin]);
+
+  // Global Background Alarm Watcher (fires sound + vibrate + OS Service Worker notification when NOT on Admin tab!)
+  const bgSeenOrdersRef = useRef<Set<string> | null>(null);
+  const bgSeenDepositsRef = useRef<Set<string> | null>(null);
+  const bgSeenMsgsRef = useRef<Map<string, number> | null>(null);
+
+  useEffect(() => {
+    if (!isAdmin) {
+      bgSeenOrdersRef.current = null;
+      return;
+    }
+    if (bgSeenOrdersRef.current === null) {
+      bgSeenOrdersRef.current = new Set(adminOrders.map((o) => o.id));
+      return;
+    }
+    const canHearOrders =
+      isOwnerAdmin ||
+      !activeSubAdminPermissions ||
+      activeSubAdminPermissions.includes('orders');
+    if (!canHearOrders || activeTab === 'admin') {
+      for (const o of adminOrders) bgSeenOrdersRef.current.add(o.id);
+      return;
+    }
+    for (const o of adminOrders) {
+      if (!bgSeenOrdersRef.current.has(o.id)) {
+        bgSeenOrdersRef.current.add(o.id);
+        if (o.status === 'pending') {
+          const prefs = loadAdminSoundPrefs();
+          if (prefs.enabled) {
+            playAdminAlertSound('order', { style: prefs.style, volume: prefs.volume });
+          }
+          sendAdminBrowserNotification(
+            `নতুন অর্ডার! ${o.gameName} — ৳${o.price}`,
+            `${o.packageName} · UID: ${o.playerUid} (${o.verifiedIgn || o.userName})`,
+            { tag: `btu-order-${o.id}`, urgent: true }
+          );
+          showToast(`নতুন অর্ডার এসেছে: ${o.gameName} (৳${o.price})`);
+        }
+      }
+    }
+  }, [adminOrders, isAdmin, isOwnerAdmin, activeTab, activeSubAdminPermissions]);
+
+  useEffect(() => {
+    if (!isAdmin) {
+      bgSeenDepositsRef.current = null;
+      return;
+    }
+    if (bgSeenDepositsRef.current === null) {
+      bgSeenDepositsRef.current = new Set(adminDeposits.map((d) => d.id));
+      return;
+    }
+    const canHearDeposits =
+      isOwnerAdmin ||
+      !activeSubAdminPermissions ||
+      activeSubAdminPermissions.includes('deposits');
+    if (!canHearDeposits || activeTab === 'admin') {
+      for (const d of adminDeposits) bgSeenDepositsRef.current.add(d.id);
+      return;
+    }
+    for (const d of adminDeposits) {
+      if (!bgSeenDepositsRef.current.has(d.id)) {
+        bgSeenDepositsRef.current.add(d.id);
+        if (d.status === 'pending') {
+          const prefs = loadAdminSoundPrefs();
+          if (prefs.enabled) {
+            playAdminAlertSound('deposit', { style: prefs.style, volume: prefs.volume });
+          }
+          sendAdminBrowserNotification(
+            `নতুন ডিপোজিট: ৳${d.amount} (${d.method})`,
+            `TrxID: ${d.trxId} · ${d.userName || 'কাস্টমার'}`,
+            { tag: `btu-deposit-${d.id}`, urgent: true }
+          );
+          showToast(`নতুন ডিপোজিট এসেছে: ৳${d.amount} (${d.method})`);
+        }
+      }
+    }
+  }, [adminDeposits, isAdmin, isOwnerAdmin, activeTab, activeSubAdminPermissions]);
+
+  useEffect(() => {
+    if (!isAdmin) {
+      bgSeenMsgsRef.current = null;
+      return;
+    }
+    if (bgSeenMsgsRef.current === null) {
+      const m = new Map<string, number>();
+      for (const t of adminSupportThreads) {
+        m.set(t.id, toMillis(t.lastMessageAt) || toMillis(t.updatedAt));
+      }
+      bgSeenMsgsRef.current = m;
+      return;
+    }
+    const canHearMessages =
+      isOwnerAdmin ||
+      !activeSubAdminPermissions ||
+      activeSubAdminPermissions.includes('messages');
+    if (!canHearMessages || activeTab === 'admin') {
+      for (const t of adminSupportThreads) {
+        bgSeenMsgsRef.current.set(t.id, toMillis(t.lastMessageAt) || toMillis(t.updatedAt));
+      }
+      return;
+    }
+    for (const t of adminSupportThreads) {
+      const prevTs = bgSeenMsgsRef.current.get(t.id) ?? 0;
+      const nextTs = toMillis(t.lastMessageAt) || toMillis(t.updatedAt);
+      if (nextTs > prevTs) {
+        bgSeenMsgsRef.current.set(t.id, nextTs);
+        if (t.lastMessageSender === 'user' && (t.unreadByAdmin || 0) > 0) {
+          const prefs = loadAdminSoundPrefs();
+          if (prefs.enabled) {
+            playAdminAlertSound('message', { style: prefs.style, volume: prefs.volume });
+          }
+          sendAdminBrowserNotification(
+            `নতুন মেসেজ: ${t.userName}`,
+            t.lastMessageText,
+            { tag: `btu-msg-${t.id}`, urgent: false }
+          );
+          showToast(`নতুন মেসেজ (${t.userName}): ${t.lastMessageText.slice(0, 40)}`);
+        }
+      }
+    }
+  }, [adminSupportThreads, isAdmin, isOwnerAdmin, activeTab, activeSubAdminPermissions]);
 
   // Auto-seed any missing spinConfig docs and default giveawayVault (enabled: true) once when Admin opens the app
   useEffect(() => {
@@ -1876,6 +2018,27 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  // Non-blocking server-side Telegram push alert for killed-app Admin / Vice-Admin notifications
+  const notifyAdminServerAlert = useCallback(
+    async (type: 'order' | 'deposit' | 'message', targetId: string) => {
+      if (!firebaseUser || !targetId) return;
+      try {
+        const idToken = await firebaseUser.getIdToken();
+        await fetch('/api/admin-alert', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({ type, targetId }),
+        });
+      } catch {
+        // Non-blocking: Telegram push only runs when configured on server
+      }
+    },
+    [firebaseUser]
+  );
+
   // Manual Deposit Request + Duplicate TrxID Lock
   const handleSubmitDeposit = async (payload: {
     method: PaymentMethodName;
@@ -1958,6 +2121,7 @@ export default function App() {
           .catch(() => {
             // Non-blocking: 60s safety sweep or manual admin approval handles it
           });
+        void notifyAdminServerAlert('deposit', depositId);
       }
       return { ok: true };
     } catch (error) {
@@ -2110,6 +2274,7 @@ export default function App() {
       }
 
       setReceiptOrder(newOrder);
+      void notifyAdminServerAlert('order', orderId);
       showToast('অর্ডার জমা হয়েছে! অ্যাডমিন ডেলিভারি কনফার্ম করলে টাকা চার্জ হবে।');
       return true;
     } catch (error) {
@@ -4096,26 +4261,47 @@ export default function App() {
     email: string;
     displayName: string;
     active: boolean;
+    permissions?: SubAdminPermissionKey[];
   }) => {
     if (!isOwnerAdmin) return;
     const cleaned = payload.email.trim().toLowerCase();
     if (!/^[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}$/.test(cleaned)) return;
+    const baseData = {
+      id: cleaned,
+      email: cleaned,
+      displayName: payload.displayName.trim().slice(0, 80) || 'Sub-Admin',
+      active: Boolean(payload.active),
+      role: 'sub_admin' as const,
+      addedBy: (firebaseUser?.email || ADMIN_EMAIL).trim().toLowerCase().slice(0, 120),
+      updatedAt: serverTimestamp(),
+    };
+    const nextPerms = Array.isArray(payload.permissions)
+      ? payload.permissions
+      : [...DEFAULT_SUB_ADMIN_PERMISSIONS];
     setIsSubmitting(true);
     try {
-      await setDoc(doc(db, 'subAdmins', cleaned), {
-        id: cleaned,
-        email: cleaned,
-        displayName: payload.displayName.trim().slice(0, 80) || 'Sub-Admin',
-        active: Boolean(payload.active),
-        role: 'sub_admin',
-        addedBy: (firebaseUser?.email || ADMIN_EMAIL).trim().toLowerCase().slice(0, 120),
-        updatedAt: serverTimestamp(),
-      });
-      showToast(
-        payload.active
-          ? `${cleaned} সাব-অ্যাডমিন চালু করা হয়েছে!`
-          : `${cleaned} সাব-অ্যাডমিন বন্ধ করা হয়েছে।`
-      );
+      try {
+        await setDoc(doc(db, 'subAdmins', cleaned), {
+          ...baseData,
+          permissions: nextPerms,
+        });
+        showToast(
+          payload.active
+            ? `${cleaned} আপডেট হয়েছে (আনলক · ${nextPerms.length}টি অধিকার)!`
+            : `${cleaned} লক করা হয়েছে।`
+        );
+      } catch (permErr) {
+        const msg = permErr instanceof Error ? permErr.message : String(permErr);
+        if (msg.toLowerCase().includes('permission')) {
+          // Graceful fallback if older firestore.rules are still live in Firebase Console
+          await setDoc(doc(db, 'subAdmins', cleaned), baseData);
+          showToast(
+            `${payload.active ? 'আনলক' : 'লক'} সেভ হয়েছে! সেকশন-ভিত্তিক অধিকারের জন্য নতুন firestore.rules Publish করুন।`
+          );
+        } else {
+          throw permErr;
+        }
+      }
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       if (msg.toLowerCase().includes('permission')) {
@@ -4237,6 +4423,7 @@ export default function App() {
         });
 
         await batch.commit();
+        void notifyAdminServerAlert('message', uid);
         return { ok: true };
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
@@ -4250,7 +4437,7 @@ export default function App() {
         return { ok: false, error: 'মেসেজ পাঠানো যায়নি। ইন্টারনেট চেক করে আবার চেষ্টা করুন।' };
       }
     },
-    [uid, profile, firebaseUser, mySupportThread]
+    [uid, profile, firebaseUser, mySupportThread, notifyAdminServerAlert]
   );
 
   const handleMarkMySupportRead = useCallback(async () => {
@@ -4361,6 +4548,78 @@ export default function App() {
     [isAdmin, showToast]
   );
 
+  // Safe, customer-only context passed to the BlueTopUp AI Support Assistant
+  // Strictly excludes costPrice, profit, admin credentials, or other users' data
+  const aiCustomerContext = useMemo<AiCustomerContextPayload>(() => {
+    const signedIn = isAuthorizedFirebaseUser(firebaseUser);
+    const fmtDate = (val: unknown): string => {
+      if (!val) return '';
+      let ms = 0;
+      if (val instanceof Date) {
+        ms = val.getTime();
+      } else if (
+        typeof val === 'object' &&
+        val !== null &&
+        'seconds' in val &&
+        typeof (val as { seconds?: number }).seconds === 'number'
+      ) {
+        ms = (val as { seconds: number }).seconds * 1000;
+      }
+      if (!ms) return '';
+      return new Date(ms).toLocaleString('bn-BD', {
+        day: 'numeric',
+        month: 'short',
+        hour: 'numeric',
+        minute: '2-digit',
+      });
+    };
+
+    return {
+      isSignedIn: signedIn,
+      displayName: signedIn
+        ? (profile?.displayName || firebaseUser?.displayName || '').slice(0, 60)
+        : '',
+      balance: signedIn ? Number(profile?.balance ?? 0) : 0,
+      heldBalance: signedIn ? Number(profile?.heldBalance ?? 0) : 0,
+      recentOrders: signedIn
+        ? orders.slice(0, 8).map((o) => ({
+            id: o.id,
+            gameName: o.gameName,
+            packageName: o.packageName,
+            playerUid: o.playerUid,
+            playerName: o.verifiedIgn || '',
+            price: Number(o.price || 0),
+            status: o.status,
+            rejectReason: o.rejectReason || '',
+            createdAtText: fmtDate(o.createdAt),
+          }))
+        : [],
+      recentDeposits: signedIn
+        ? deposits.slice(0, 6).map((d) => ({
+            id: d.id,
+            method: d.method,
+            amount: Number(d.amount || 0),
+            trxId: d.trxId,
+            status: d.status,
+            createdAtText: fmtDate(d.createdAt),
+          }))
+        : [],
+      storeInfo: {
+        storeOnline: storeActive,
+        activeStart: storeSettings.activeStart,
+        activeEnd: storeSettings.activeEnd,
+        slaMinutes: storeSettings.slaMinutes,
+        bkashNumber: storeSettings.bkashNumber,
+        nagadNumber: storeSettings.nagadNumber,
+        rocketNumber: storeSettings.rocketNumber,
+        whatsappNumber: storeSettings.whatsappNumber,
+        minWithdrawAmount: storeSettings.minWithdrawAmount,
+        withdrawFee: storeSettings.withdrawFee,
+        noticeText: storeSettings.noticeText,
+      },
+    };
+  }, [firebaseUser, profile, orders, deposits, storeActive, storeSettings]);
+
   // DEDICATED SEPARATE ADMIN PORTAL MODE
   // Owner requires AdminAuthGate; verified Sub-Admin enters restricted panel directly with Google Sign-In
   if (activeTab === 'admin') {
@@ -4401,6 +4660,7 @@ export default function App() {
           <AdminView
           adminEmail={firebaseUser?.email || ADMIN_EMAIL}
           adminRole={adminRole}
+          subAdminPermissions={activeSubAdminPermissions}
           subAdmins={effectiveAdminSubAdmins}
           auditLogs={adminAuditLogs}
           settings={storeSettings}
@@ -5119,8 +5379,19 @@ export default function App() {
         whatsappNumber={storeSettings.whatsappNumber}
         telegramLink={storeSettings.telegramLink}
         unreadCount={mySupportThread?.unreadByUser || 0}
+        onOpenAiSupport={() => setAiSupportOpen(true)}
         onOpenChat={() => setSupportChatOpen(true)}
         onOpenSupportModal={() => setSupportModalOpen(true)}
+      />
+
+      {/* Customer-Only, Account-Aware, Business-Safe AI Support Assistant */}
+      <AiSupportModal
+        open={aiSupportOpen}
+        onClose={() => setAiSupportOpen(false)}
+        isLoggedIn={isAuthorizedFirebaseUser(firebaseUser)}
+        customerContext={aiCustomerContext}
+        onOpenAdminChat={() => setSupportChatOpen(true)}
+        onOpenLogin={() => openAuthModal('login')}
       />
 
       {/* Real-time Customer <-> Admin Live Chat Sheet */}

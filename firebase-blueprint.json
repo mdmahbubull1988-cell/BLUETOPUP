@@ -370,6 +370,13 @@
         "active": { "type": "boolean" },
         "role": { "type": "string", "enum": ["sub_admin"] },
         "addedBy": { "type": "string", "maxLength": 120 },
+        "permissions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["orders", "deposits", "messages", "products", "layout", "spin", "tutorials", "reviews", "ads"]
+          }
+        },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "email", "displayName", "active", "role", "addedBy", "updatedAt"]

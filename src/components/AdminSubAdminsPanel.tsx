@@ -1,15 +1,25 @@
 import React, { useState } from 'react';
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Lock,
-  Power,
+  Save,
   ShieldCheck,
+  SlidersHorizontal,
   Trash2,
+  Unlock,
   UserPlus,
   Users,
 } from 'lucide-react';
-import type { AdminAuditLog, SubAdminRecord } from '../types';
+import {
+  DEFAULT_SUB_ADMIN_PERMISSIONS,
+  SUB_ADMIN_PERMISSION_OPTIONS,
+  type AdminAuditLog,
+  type SubAdminPermissionKey,
+  type SubAdminRecord,
+} from '../types';
 
 interface AdminSubAdminsPanelProps {
   subAdmins: SubAdminRecord[];
@@ -19,6 +29,7 @@ interface AdminSubAdminsPanelProps {
     email: string;
     displayName: string;
     active: boolean;
+    permissions?: SubAdminPermissionKey[];
   }) => Promise<void>;
   onDeleteSubAdmin: (email: string) => Promise<void>;
   onClearAuditLogs: (logIds: string[]) => Promise<void>;
@@ -44,14 +55,12 @@ function formatTime(ts: unknown): string {
   });
 }
 
-const ALLOWED_LIST = [
-  'অর্ডার দেখা, Complete ও Cancel/Refund (ইমেইল/ফোন লুকানো)',
-  'ডিপোজিট Approve / Reject (TrxID যাচাইসহ)',
-  'প্রোডাক্ট, গেম ও প্যাকেজের দাম নির্ধারণ এবং ছবি আপলোড',
-  'ব্যানার ও বিজ্ঞাপন (Ads) আপলোড ও চালু/বন্ধ',
-  'রিভিউ অনুমোদন ও টিউটোরিয়াল ভিডিও আপডেট',
-  'গিভঅ্যাওয়ে বিজয়ী তালিকা দেখা (শুধু দেখা)',
-];
+function resolvePermissions(sa: SubAdminRecord): SubAdminPermissionKey[] {
+  if (Array.isArray(sa.permissions)) {
+    return sa.permissions;
+  }
+  return [...DEFAULT_SUB_ADMIN_PERMISSIONS];
+}
 
 const BLOCKED_LIST = [
   'bKash / Nagad / Rocket নম্বর বা Withdrawals',
@@ -74,6 +83,20 @@ export const AdminSubAdminsPanel: React.FC<AdminSubAdminsPanelProps> = ({
   const [nameInput, setNameInput] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmClearLogs, setConfirmClearLogs] = useState(false);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [draftPerms, setDraftPerms] = useState<Record<string, SubAdminPermissionKey[]>>({});
+
+  const getCurrentDraft = (sa: SubAdminRecord): SubAdminPermissionKey[] => {
+    return draftPerms[sa.id] ?? resolvePermissions(sa);
+  };
+
+  const toggleDraftPerm = (sa: SubAdminRecord, key: SubAdminPermissionKey) => {
+    const current = getCurrentDraft(sa);
+    const next = current.includes(key)
+      ? current.filter((k) => k !== key)
+      : [...current, key];
+    setDraftPerms((prev) => ({ ...prev, [sa.id]: next }));
+  };
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -85,6 +108,7 @@ export const AdminSubAdminsPanel: React.FC<AdminSubAdminsPanelProps> = ({
         email: cleaned,
         displayName: nameInput.trim().slice(0, 80) || 'Sub-Admin',
         active: true,
+        permissions: [...DEFAULT_SUB_ADMIN_PERMISSIONS],
       });
       setEmailInput('');
       setNameInput('');
@@ -103,10 +127,11 @@ export const AdminSubAdminsPanel: React.FC<AdminSubAdminsPanelProps> = ({
           </div>
           <div>
             <h2 className="text-base sm:text-lg font-extrabold text-[#0B2A4A]">
-              সাব-অ্যাডমিন ম্যানেজমেন্ট (সীমিত অধিকার)
+              ভাইস অ্যাডমিন (সাব-অ্যাডমিন) কন্ট্রোল ও লক
             </h2>
             <p className="text-xs text-[#526A84] mt-0.5">
-              সাব-অ্যাডমিন শুধু Google দিয়ে লগইন করলেই সীমিত প্যানেলে ঢুকতে পারবে। টাকা, ব্যক্তিগত তথ্য ও ব্লক কন্ট্রোল সবসময় শুধু আপনার হাতেই থাকবে।
+              কোন ভাইস অ্যাডমিন কোন কাজ করতে পারবে তা আপনি নিজেই ঠিক করুন। যেকোনো সময় ১ ক্লিকে{' '}
+              <strong>লক</strong> বা <strong>আনলক</strong> করতে পারবেন।
             </p>
           </div>
         </div>
@@ -117,7 +142,7 @@ export const AdminSubAdminsPanel: React.FC<AdminSubAdminsPanelProps> = ({
             required
             value={emailInput}
             onChange={(e) => setEmailInput(e.target.value)}
-            placeholder="সাব-অ্যাডমিন Gmail (যেমন: helper@gmail.com)"
+            placeholder="ভাইস অ্যাডমিন Gmail (যেমন: helper@gmail.com)"
             className="md:col-span-6 px-3.5 py-2.5 rounded-xl border border-[#CFE3F9] text-sm font-medium text-[#0B2A4A] focus:outline-none focus:ring-2 focus:ring-[#1472D6]/25"
           />
           <input
@@ -134,124 +159,282 @@ export const AdminSubAdminsPanel: React.FC<AdminSubAdminsPanelProps> = ({
             className="md:col-span-3 min-h-[42px] px-4 rounded-xl bg-[#1472D6] hover:bg-[#0E5CB5] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
           >
             <UserPlus className="w-4 h-4" />
-            সাব-অ্যাডমিন যোগ করুন
+            ভাইস অ্যাডমিন যোগ করুন
           </button>
         </form>
 
-        {/* Sub-Admin List */}
-        <div className="space-y-2 pt-1">
+        {/* Sub-Admin List with Lock/Unlock & Granular Permissions */}
+        <div className="space-y-3 pt-1">
           {subAdmins.length === 0 ? (
             <div className="text-center py-6 bg-[#F5FAFF] border border-dashed border-[#CFE3F9] rounded-xl text-xs text-[#526A84]">
-              কোনো সাব-অ্যাডমিন যোগ করা নেই।
+              কোনো ভাইস অ্যাডমিন যোগ করা নেই।
             </div>
           ) : (
-            subAdmins.map((sa) => (
-              <div
-                key={sa.id}
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-[#F5FAFF] border border-[#D9E8F7]"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-white border border-[#CFE3F9] text-[#1472D6] flex items-center justify-center shrink-0">
-                    <Users className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-sm font-extrabold text-[#0B2A4A] truncate">
-                        {sa.displayName}
-                      </p>
-                      <span
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold ${
+            subAdmins.map((sa) => {
+              const isExpanded = expandedId === sa.id;
+              const currentPerms = getCurrentDraft(sa);
+              const savedPerms = resolvePermissions(sa);
+              const hasUnsaved =
+                currentPerms.length !== savedPerms.length ||
+                currentPerms.some((k) => !savedPerms.includes(k));
+
+              return (
+                <div
+                  key={sa.id}
+                  className={`rounded-2xl border overflow-hidden transition-colors ${
+                    sa.active
+                      ? 'bg-[#F5FAFF] border-[#D9E8F7]'
+                      : 'bg-rose-50/40 border-rose-200'
+                  }`}
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
                           sa.active
-                            ? 'bg-emerald-100 text-[#0F8A4D]'
-                            : 'bg-red-100 text-red-700'
+                            ? 'bg-white border-[#CFE3F9] text-[#1472D6]'
+                            : 'bg-rose-100 border-rose-200 text-rose-700'
                         }`}
                       >
-                        {sa.active ? 'সক্রিয়' : 'বন্ধ'}
-                      </span>
+                        {sa.active ? <Users className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-sm font-extrabold text-[#0B2A4A] truncate">
+                            {sa.displayName}
+                          </p>
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold ${
+                              sa.active
+                                ? 'bg-emerald-100 text-[#0F8A4D]'
+                                : 'bg-rose-100 text-rose-700'
+                            }`}
+                          >
+                            {sa.active ? 'আনলক (সক্রিয়)' : 'লক করা (বন্ধ)'}
+                          </span>
+                          <span className="text-[10px] font-bold text-[#526A84]">
+                            {savedPerms.length}/{SUB_ADMIN_PERMISSION_OPTIONS.length} অধিকার
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#526A84] truncate">{sa.email}</p>
+                      </div>
                     </div>
-                    <p className="text-xs text-[#526A84] truncate">{sa.email}</p>
-                  </div>
-                </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    disabled={isProcessing || busyId === sa.id}
-                    onClick={async () => {
-                      setBusyId(sa.id);
-                      try {
-                        await onSaveSubAdmin({
-                          email: sa.email,
-                          displayName: sa.displayName,
-                          active: !sa.active,
-                        });
-                      } finally {
-                        setBusyId(null);
-                      }
-                    }}
-                    className={`px-3 py-2 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
-                      sa.active
-                        ? 'bg-amber-100 hover:bg-amber-200 text-[#B45309]'
-                        : 'bg-[#0F8A4D] hover:bg-[#0B6F3D] text-white'
-                    }`}
-                  >
-                    <Power className="w-3.5 h-3.5" />
-                    {sa.active ? 'বন্ধ করুন' : 'চালু করুন'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isProcessing || busyId === sa.id}
-                    onClick={async () => {
-                      setBusyId(sa.id);
-                      try {
-                        await onDeleteSubAdmin(sa.email);
-                      } finally {
-                        setBusyId(null);
-                      }
-                    }}
-                    className="px-3 py-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    রিমুভ
-                  </button>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExpandedId(isExpanded ? null : sa.id);
+                          if (!draftPerms[sa.id]) {
+                            setDraftPerms((prev) => ({
+                              ...prev,
+                              [sa.id]: resolvePermissions(sa),
+                            }));
+                          }
+                        }}
+                        className="px-3 py-2 rounded-lg bg-white hover:bg-[#EEF6FE] text-[#1472D6] border border-[#CFE3F9] text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <SlidersHorizontal className="w-3.5 h-3.5" />
+                        অধিকার সেট
+                        {isExpanded ? (
+                          <ChevronUp className="w-3.5 h-3.5" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isProcessing || busyId === sa.id}
+                        onClick={async () => {
+                          setBusyId(sa.id);
+                          try {
+                            await onSaveSubAdmin({
+                              email: sa.email,
+                              displayName: sa.displayName,
+                              active: !sa.active,
+                              permissions: resolvePermissions(sa),
+                            });
+                          } finally {
+                            setBusyId(null);
+                          }
+                        }}
+                        className={`px-3 py-2 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                          sa.active
+                            ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                            : 'bg-[#0F8A4D] hover:bg-[#0B6F3D] text-white'
+                        }`}
+                      >
+                        {sa.active ? (
+                          <>
+                            <Lock className="w-3.5 h-3.5" />
+                            লক করুন
+                          </>
+                        ) : (
+                          <>
+                            <Unlock className="w-3.5 h-3.5" />
+                            আনলক করুন
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isProcessing || busyId === sa.id}
+                        onClick={async () => {
+                          setBusyId(sa.id);
+                          try {
+                            await onDeleteSubAdmin(sa.email);
+                          } finally {
+                            setBusyId(null);
+                          }
+                        }}
+                        className="px-2.5 py-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        title="ভাইস অ্যাডমিন রিমুভ করুন"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Granular Per-Section Permission Editor */}
+                  {isExpanded && (
+                    <div className="border-t border-[#D9E8F7] bg-white p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-extrabold text-[#0B2A4A]">
+                          কোন সেকশনগুলো ব্যবহার করতে পারবে নির্বাচন করুন:
+                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDraftPerms((prev) => ({
+                                ...prev,
+                                [sa.id]: [...DEFAULT_SUB_ADMIN_PERMISSIONS],
+                              }))
+                            }
+                            className="px-2.5 py-1 rounded-lg bg-[#EEF6FE] text-[#1472D6] text-[10px] font-bold cursor-pointer"
+                          >
+                            সব চালু
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDraftPerms((prev) => ({
+                                ...prev,
+                                [sa.id]: ['orders', 'messages'],
+                              }))
+                            }
+                            className="px-2.5 py-1 rounded-lg bg-emerald-50 text-[#0F8A4D] text-[10px] font-bold cursor-pointer"
+                          >
+                            শুধু অর্ডার ও মেসেজ
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDraftPerms((prev) => ({
+                                ...prev,
+                                [sa.id]: [],
+                              }))
+                            }
+                            className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 text-[10px] font-bold cursor-pointer"
+                          >
+                            সব লক
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                        {SUB_ADMIN_PERMISSION_OPTIONS.map((opt) => {
+                          const checked = currentPerms.includes(opt.key);
+                          return (
+                            <button
+                              key={opt.key}
+                              type="button"
+                              onClick={() => toggleDraftPerm(sa, opt.key)}
+                              className={`text-left rounded-xl p-2.5 border transition cursor-pointer flex items-start gap-2.5 ${
+                                checked
+                                  ? 'bg-[#EEF6FE] border-[#1472D6] text-[#0B2A4A]'
+                                  : 'bg-[#F8FAFC] border-[#D9E8F7] text-[#7E93A9]'
+                              }`}
+                            >
+                              <span
+                                className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 mt-0.5 ${
+                                  checked
+                                    ? 'bg-[#1472D6] text-white'
+                                    : 'bg-white border border-[#CFE3F9] text-transparent'
+                                }`}
+                              >
+                                {checked ? (
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Lock className="w-3 h-3 text-[#94A3B8]" />
+                                )}
+                              </span>
+                              <div className="min-w-0">
+                                <p className="text-xs font-extrabold leading-tight">
+                                  {opt.label}
+                                </p>
+                                <p className="text-[10px] mt-0.5 leading-snug opacity-85">
+                                  {opt.desc}
+                                </p>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <p className="text-[11px] text-[#526A84]">
+                          {hasUnsaved
+                            ? 'পরিবর্তনগুলো কার্যকর করতে সেভ বাটনে চাপ দিন।'
+                            : 'বর্তমান অধিকারগুলো সেভ করা আছে।'}
+                        </p>
+                        <button
+                          type="button"
+                          disabled={isProcessing || busyId === sa.id}
+                          onClick={async () => {
+                            setBusyId(sa.id);
+                            try {
+                              await onSaveSubAdmin({
+                                email: sa.email,
+                                displayName: sa.displayName,
+                                active: sa.active,
+                                permissions: currentPerms,
+                              });
+                            } finally {
+                              setBusyId(null);
+                            }
+                          }}
+                          className="min-h-[38px] px-4 rounded-xl bg-[#1472D6] hover:bg-[#0E5CB5] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <Save className="w-3.5 h-3.5" />
+                          অধিকার সেভ করুন
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       </div>
 
-      {/* Permissions Summary */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="bg-emerald-50/60 border border-emerald-200 rounded-2xl p-4 space-y-2">
-          <div className="flex items-center gap-2 text-[#0F8A4D]">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <h3 className="text-sm font-extrabold">সাব-অ্যাডমিন যা করতে পারবে</h3>
-          </div>
-          <ul className="space-y-1.5 text-xs text-[#0B2A4A]">
-            {ALLOWED_LIST.map((item) => (
-              <li key={item} className="flex items-start gap-2">
-                <span className="text-[#0F8A4D] font-bold">•</span>
-                <span>{item}</span>
-              </li>
-            ))}
-          </ul>
+      {/* Permanent Owner-Only Protections */}
+      <div className="bg-red-50/50 border border-red-200 rounded-2xl p-4 space-y-2">
+        <div className="flex items-center gap-2 text-red-700">
+          <Lock className="w-4 h-4 shrink-0" />
+          <h3 className="text-sm font-extrabold">সবসময় সম্পূর্ণ লক (শুধু আপনার)</h3>
         </div>
-
-        <div className="bg-red-50/50 border border-red-200 rounded-2xl p-4 space-y-2">
-          <div className="flex items-center gap-2 text-red-700">
-            <Lock className="w-4 h-4 shrink-0" />
-            <h3 className="text-sm font-extrabold">যা সম্পূর্ণ বন্ধ (শুধু আপনার)</h3>
-          </div>
-          <ul className="space-y-1.5 text-xs text-[#0B2A4A]">
-            {BLOCKED_LIST.map((item) => (
-              <li key={item} className="flex items-start gap-2">
-                <span className="text-red-600 font-bold">•</span>
-                <span>{item}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <ul className="grid grid-cols-1 md:grid-cols-2 gap-1.5 text-xs text-[#0B2A4A]">
+          {BLOCKED_LIST.map((item) => (
+            <li key={item} className="flex items-start gap-2">
+              <span className="text-red-600 font-bold">•</span>
+              <span>{item}</span>
+            </li>
+          ))}
+        </ul>
       </div>
 
       {/* Owner-only Audit Log */}
@@ -264,8 +447,8 @@ export const AdminSubAdminsPanel: React.FC<AdminSubAdminsPanelProps> = ({
             </h3>
           </div>
 
-          {auditLogs.length > 0 && (
-            confirmClearLogs ? (
+          {auditLogs.length > 0 &&
+            (confirmClearLogs ? (
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
@@ -295,13 +478,12 @@ export const AdminSubAdminsPanel: React.FC<AdminSubAdminsPanelProps> = ({
                 <Trash2 className="w-3.5 h-3.5" />
                 সব লগ মুছুন
               </button>
-            )
-          )}
+            ))}
         </div>
 
         {auditLogs.length === 0 ? (
           <div className="text-center py-6 bg-[#F5FAFF] border border-dashed border-[#CFE3F9] rounded-xl text-xs text-[#526A84]">
-            এখনো কোনো কাজের লগ রেকর্ড হয়নি। সাব-অ্যাডমিন বা আপনি অর্ডার/ডিপোজিট/দাম পরিবর্তন করলে এখানে দেখাবে।
+            এখনো কোনো কাজের লগ রেকর্ড হয়নি। ভাইস অ্যাডমিন বা আপনি অর্ডার/ডিপোজিট/দাম পরিবর্তন করলে এখানে দেখাবে।
           </div>
         ) : (
           <div className="divide-y divide-[#E7F0FA] max-h-96 overflow-y-auto">
@@ -316,7 +498,7 @@ export const AdminSubAdminsPanel: React.FC<AdminSubAdminsPanelProps> = ({
                           : 'bg-amber-100 text-[#B45309]'
                       }`}
                     >
-                      {log.actorRole === 'owner' ? 'Owner' : 'Sub-Admin'}
+                      {log.actorRole === 'owner' ? 'Owner' : 'Vice Admin'}
                     </span>
                     <span className="text-[11px] font-bold text-[#526A84] truncate">
                       {log.actorEmail}

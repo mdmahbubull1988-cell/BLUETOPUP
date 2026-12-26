@@ -67,6 +67,7 @@ import type {
   SpinConfigId,
   SpinRecord,
   StoreSettings,
+  SubAdminPermissionKey,
   SubAdminRecord,
   SupportThread,
   SupportThreadStatus,
@@ -146,6 +147,7 @@ interface AdminNotification {
 interface AdminViewProps {
   adminEmail: string;
   adminRole?: AdminRole;
+  subAdminPermissions?: SubAdminPermissionKey[];
   subAdmins?: SubAdminRecord[];
   auditLogs?: AdminAuditLog[];
   settings: StoreSettings;
@@ -238,6 +240,7 @@ interface AdminViewProps {
     email: string;
     displayName: string;
     active: boolean;
+    permissions?: SubAdminPermissionKey[];
   }) => Promise<void>;
   onDeleteSubAdmin?: (email: string) => Promise<void>;
   onClearAuditLogs?: (logIds: string[]) => Promise<void>;
@@ -285,6 +288,7 @@ function playNotificationChime() {
 export const AdminView: React.FC<AdminViewProps> = ({
   adminEmail,
   adminRole = 'owner',
+  subAdminPermissions,
   subAdmins = [],
   auditLogs = [],
   settings,
@@ -539,6 +543,13 @@ export const AdminView: React.FC<AdminViewProps> = ({
     item: Omit<AdminNotification, 'read'>,
     alertKind?: AdminAlertKind
   ) => {
+    const isSectionPermitted =
+      !isSubAdmin ||
+      item.section === 'overview' ||
+      !Array.isArray(subAdminPermissions) ||
+      subAdminPermissions.includes(item.section as SubAdminPermissionKey);
+    if (!isSectionPermitted) return;
+
     const fullItem: AdminNotification = { ...item, read: false };
     setNotifications((prev) => [fullItem, ...prev].slice(0, 30));
     setLiveAlertBanner(fullItem);
@@ -560,7 +571,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
       });
       if (played) setAudioUnlocked(true);
     }
-    sendAdminBrowserNotification(item.title, item.subtitle);
+    sendAdminBrowserNotification(item.title, item.subtitle, {
+      tag: `btu-${item.section}`,
+      urgent: item.section === 'orders' || item.section === 'deposits',
+    });
     window.setTimeout(() => {
       setLiveAlertBanner((curr) => (curr?.id === fullItem.id ? null : curr));
     }, 6500);
@@ -1054,7 +1068,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
     { id: 'settings', label: 'নম্বর, অ্যাপ ও সেটিংস', icon: <Settings className="w-4 h-4" /> },
   ];
 
-  const subAdminAllowedSections: AdminSection[] = [
+  const defaultSubAdminSections: AdminSection[] = [
     'overview',
     'orders',
     'deposits',
@@ -1066,6 +1080,25 @@ export const AdminView: React.FC<AdminViewProps> = ({
     'reviews',
     'ads',
   ];
+
+  const subAdminAllowedSections: AdminSection[] = isSubAdmin
+    ? [
+        'overview',
+        ...(Array.isArray(subAdminPermissions)
+          ? subAdminPermissions
+          : defaultSubAdminSections.filter((s) => s !== 'overview')),
+      ]
+    : defaultSubAdminSections;
+
+  const canAccessSection = (id: AdminSection): boolean =>
+    !isSubAdmin || subAdminAllowedSections.includes(id);
+
+  useEffect(() => {
+    if (isSubAdmin && !subAdminAllowedSections.includes(section)) {
+      setSection('overview');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isSubAdmin, section, subAdminPermissions]);
 
   const navItems = isSubAdmin
     ? allNavItems.filter((item) => subAdminAllowedSections.includes(item.id))
@@ -1927,7 +1960,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           )}
 
           {/* SECTION 2: TOTAL ORDERS LIST + CLICK TO OPEN DETAILS & CONFIRM */}
-          {section === 'orders' && (
+          {section === 'orders' && canAccessSection('orders') && (
             <div className="space-y-4">
               <div className="bg-white border border-[#D9E8F7] rounded-2xl p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="inline-flex flex-wrap bg-[#E6F0FB] p-1 rounded-xl gap-1">
@@ -2096,7 +2129,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           )}
 
           {/* SECTION 3: WALLET DEPOSITS & TRANSACTION IDS */}
-          {section === 'deposits' && (
+          {section === 'deposits' && canAccessSection('deposits') && (
             <div className="space-y-4">
               {!isSubAdmin && (
                 <>
@@ -2366,6 +2399,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
           {/* SECTION 3C: LIVE CUSTOMER MESSAGES */}
           {section === 'messages' &&
+            canAccessSection('messages') &&
             onSendSupportReply &&
             onMarkSupportThreadRead &&
             onUpdateSupportThreadStatus && (
@@ -2677,7 +2711,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           )}
 
           {/* SECTION 6: PRODUCTS, GAMES/CATEGORIES & HOME BANNERS */}
-          {section === 'products' && (
+          {section === 'products' && canAccessSection('products') && (
             <div className="space-y-5">
               <div className="inline-flex flex-wrap bg-[#E6F0FB] p-1 rounded-xl gap-1">
                 <button
@@ -2754,7 +2788,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           )}
 
           {/* DEDICATED HOMEPAGE LAYOUT DEMO SECTION */}
-          {section === 'layout' && (
+          {section === 'layout' && canAccessSection('layout') && (
             <AdminHomepageLayoutPanel
               games={games}
               packages={packages}
@@ -2766,7 +2800,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           )}
 
           {/* SECTION 7: BANNERS, ADS & PIXEL MANAGER */}
-          {section === 'ads' && (
+          {section === 'ads' && canAccessSection('ads') && (
             <div className="space-y-5">
               <div className="inline-flex flex-wrap bg-[#E6F0FB] p-1 rounded-xl gap-1">
                 <button
@@ -2819,7 +2853,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           )}
 
           {/* SECTION: GIVEAWAY MINI-GAMES MANAGER */}
-          {section === 'spin' && (
+          {section === 'spin' && canAccessSection('spin') && (
             isSubAdmin ? (
               <div className="bg-white border border-[#D9E8F7] rounded-2xl p-5 shadow-xs space-y-3">
                 <div className="flex items-center justify-between gap-2">
@@ -2893,7 +2927,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           )}
 
           {/* SECTION: TUTORIAL VIDEOS */}
-          {section === 'tutorials' && onSaveTutorialVideo && onDeleteTutorialVideo && (
+          {section === 'tutorials' && canAccessSection('tutorials') && onSaveTutorialVideo && onDeleteTutorialVideo && (
             <AdminTutorialsPanel
               videos={tutorialVideos}
               isProcessing={isProcessing}
@@ -2903,7 +2937,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           )}
 
           {/* SECTION: CUSTOMER REVIEWS (FIREBASE) */}
-          {section === 'reviews' && (
+          {section === 'reviews' && canAccessSection('reviews') && (
             <AdminReviewsPanel
               reviews={reviews}
               isProcessing={isProcessing}
@@ -3313,7 +3347,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 </div>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[#526A84]">Verified Player Name</span>
+                <span className="text-[#526A84]">প্লেয়ারের নাম (IGN)</span>
                 <span className="font-bold text-[#0F8A4D]">
                   {selectedOrder.verifiedIgn}
                 </span>

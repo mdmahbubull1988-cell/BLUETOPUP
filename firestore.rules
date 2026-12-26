@@ -446,13 +446,21 @@ service cloud.firestore {
     function isValidSubAdminRecord(data, subAdminId) {
       return isValidEmailKey(subAdminId)
         && data.keys().hasAll(['id', 'email', 'displayName', 'active', 'role', 'addedBy', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'email', 'displayName', 'active', 'role', 'addedBy', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'email', 'displayName', 'active', 'role', 'addedBy', 'permissions', 'updatedAt'])
         && data.id == subAdminId
         && data.email == subAdminId
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
         && data.active is bool
         && data.role == 'sub_admin'
         && data.addedBy is string && data.addedBy.size() >= 3 && data.addedBy.size() <= 120
+        && (
+          !('permissions' in data)
+          || (
+            data.permissions is list
+            && data.permissions.size() <= 12
+            && data.permissions.hasOnly(['orders', 'deposits', 'messages', 'products', 'layout', 'spin', 'tutorials', 'reviews', 'ads'])
+          )
+        )
         && data.updatedAt is timestamp;
     }
 

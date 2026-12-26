@@ -14,6 +14,11 @@ import {
   tryMatchForSms,
 } from './server/smsMatcher.ts';
 import { parsePaymentSms } from './server/smsParser.ts';
+import {
+  generateAiSupportReply,
+  type AiChatHistoryItem,
+} from './server/aiSupportCore.ts';
+import { dispatchTelegramAdminAlert } from './api/admin-alert.ts';
 
 const PORT = Number(process.env.PORT || 3000);
 const MAX_FAILED_ATTEMPTS = 5;
@@ -2572,6 +2577,175 @@ async function startServer() {
     );
     writeSmsStore({ ...store, records: nextRecords });
     res.json({ ok: true, records: nextRecords.slice(0, 100) });
+  });
+
+  // Public customer-only AI Support Assistant (Gemini, business-safe, zero secret leakage)
+  const aiSupportRateBuckets = new Map<string, { count: number; resetAt: number }>();
+  app.post('/api/ai-support', async (req, res) => {
+    const ip =
+      (typeof req.headers['x-forwarded-for'] === 'string'
+        ? req.headers['x-forwarded-for'].split(',')[0].trim()
+        : '') ||
+      req.socket?.remoteAddress ||
+      'unknown';
+    const now = Date.now();
+    const bucket = aiSupportRateBuckets.get(ip);
+    if (!bucket || now >= bucket.resetAt) {
+      if (aiSupportRateBuckets.size > 2000) aiSupportRateBuckets.clear();
+      aiSupportRateBuckets.set(ip, { count: 1, resetAt: now + 60_000 });
+    } else if (bucket.count >= 25) {
+      res.status(429).json({
+        ok: false,
+        error: 'অনুগ্রহ করে একটু অপেক্ষা করে আবার প্রশ্ন করুন।',
+      });
+      return;
+    } else {
+      bucket.count += 1;
+    }
+
+    const body = (req.body || {}) as {
+      message?: unknown;
+      history?: unknown;
+      customerContext?: unknown;
+    };
+    const message = typeof body.message === 'string' ? body.message : '';
+    const history = Array.isArray(body.history)
+      ? (body.history as AiChatHistoryItem[])
+      : [];
+
+    const result = await generateAiSupportReply({
+      message,
+      history,
+      customerContext: body.customerContext,
+    });
+    if (!result.ok) {
+      res.status(result.status).json({ ok: false, error: result.error });
+      return;
+    }
+    res.json({ ok: true, reply: result.reply });
+  });
+
+  // Server-side Telegram Push Alert for killed-app Admin / Vice-Admin notifications
+  const adminAlertRateBuckets = new Map<string, { count: number; resetAt: number }>();
+  app.post('/api/admin-alert', async (req, res) => {
+    const ip =
+      (typeof req.headers['x-forwarded-for'] === 'string'
+        ? req.headers['x-forwarded-for'].split(',')[0].trim()
+        : '') ||
+      req.socket?.remoteAddress ||
+      'unknown';
+    const now = Date.now();
+    const bucket = adminAlertRateBuckets.get(ip);
+    if (!bucket || now >= bucket.resetAt) {
+      if (adminAlertRateBuckets.size > 1500) adminAlertRateBuckets.clear();
+      adminAlertRateBuckets.set(ip, { count: 1, resetAt: now + 60_000 });
+    } else if (bucket.count >= 20) {
+      res.status(429).json({ ok: false, error: 'Too many requests' });
+      return;
+    } else {
+      bucket.count += 1;
+    }
+
+    const botToken = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+    const rawChats = (process.env.TELEGRAM_ADMIN_CHAT_IDS || '').trim();
+    if (!botToken || !rawChats) {
+      res.json({ ok: false, configured: false });
+      return;
+    }
+
+    const body = (req.body || {}) as { type?: unknown; targetId?: unknown };
+    const type =
+      body.type === 'order' || body.type === 'deposit' || body.type === 'message'
+        ? body.type
+        : null;
+    const targetId = typeof body.targetId === 'string' ? body.targetId.trim() : '';
+    if (!type || !/^[a-zA-Z0-9_\-]{1,128}$/.test(targetId)) {
+      res.status(400).json({ ok: false, error: 'Invalid alert payload' });
+      return;
+    }
+
+    const adminState = getFirebaseAdminState();
+    if (!adminState.configured || !adminState.auth || !adminState.firestore) {
+      res.json({ ok: false, configured: false });
+      return;
+    }
+
+    const authHeader =
+      typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+    const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!idToken) {
+      res.status(401).json({ ok: false, error: 'Missing auth token' });
+      return;
+    }
+
+    let uid = '';
+    try {
+      const decoded = await adminState.auth.verifyIdToken(idToken);
+      uid = decoded.uid;
+    } catch {
+      res.status(401).json({ ok: false, error: 'Invalid auth token' });
+      return;
+    }
+
+    try {
+      let messageText = '';
+      if (type === 'order') {
+        const snap = await adminState.firestore.collection('orders').doc(targetId).get();
+        if (!snap.exists) {
+          res.status(404).json({ ok: false, error: 'Order not found' });
+          return;
+        }
+        const d = snap.data() as Record<string, unknown>;
+        if (d.userId !== uid) {
+          res.status(403).json({ ok: false, error: 'Forbidden' });
+          return;
+        }
+        messageText = [
+          '🔔 নতুন অর্ডার এসেছে! (BlueTopUp)',
+          `গেম: ${String(d.gameName || '')}`,
+          `প্যাকেজ: ${String(d.packageName || '')}`,
+          `মূল্য: ৳${String(d.price || 0)}`,
+          `UID: ${String(d.playerUid || '')}`,
+          `প্লেয়ার নাম: ${String(d.verifiedIgn || d.userName || '')}`,
+          'অ্যাডমিন প্যানেল খুলে ডেলিভারি দিন।',
+        ].join('\n');
+      } else if (type === 'deposit') {
+        const snap = await adminState.firestore.collection('deposits').doc(targetId).get();
+        if (!snap.exists) {
+          res.status(404).json({ ok: false, error: 'Deposit not found' });
+          return;
+        }
+        const d = snap.data() as Record<string, unknown>;
+        if (d.userId !== uid) {
+          res.status(403).json({ ok: false, error: 'Forbidden' });
+          return;
+        }
+        messageText = [
+          '💰 নতুন ডিপোজিট রিকোয়েস্ট! (BlueTopUp)',
+          `মেথড: ${String(d.method || '')}`,
+          `টাকা: ৳${String(d.amount || 0)}`,
+          `TrxID: ${String(d.trxId || '')}`,
+          `কাস্টমার: ${String(d.userName || 'Customer')}`,
+        ].join('\n');
+      } else {
+        const snap = await adminState.firestore.collection('supportThreads').doc(uid).get();
+        if (!snap.exists) {
+          res.status(404).json({ ok: false, error: 'Thread not found' });
+          return;
+        }
+        const d = snap.data() as Record<string, unknown>;
+        messageText = [
+          '💬 নতুন কাস্টমার মেসেজ! (BlueTopUp)',
+          `নাম: ${String(d.userName || 'Customer')}`,
+          `মেসেজ: ${String(d.lastMessageText || '').slice(0, 300)}`,
+        ].join('\n');
+      }
+
+      const result = await dispatchTelegramAdminAlert({ type, text: messageText });
+      res.json(result);
+    } catch {
+      res.status(500).json({ ok: false, error: 'Failed to dispatch alert' });
+    }
   });
 
   const httpServer = http.createServer(app);

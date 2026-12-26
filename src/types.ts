@@ -385,6 +385,45 @@ export interface GiveawayVault {
 
 export type AdminRole = 'owner' | 'sub_admin';
 
+export type SubAdminPermissionKey =
+  | 'orders'
+  | 'deposits'
+  | 'messages'
+  | 'products'
+  | 'layout'
+  | 'spin'
+  | 'tutorials'
+  | 'reviews'
+  | 'ads';
+
+export const DEFAULT_SUB_ADMIN_PERMISSIONS: SubAdminPermissionKey[] = [
+  'orders',
+  'deposits',
+  'messages',
+  'products',
+  'layout',
+  'spin',
+  'tutorials',
+  'reviews',
+  'ads',
+];
+
+export const SUB_ADMIN_PERMISSION_OPTIONS: Array<{
+  key: SubAdminPermissionKey;
+  label: string;
+  desc: string;
+}> = [
+  { key: 'orders', label: 'অর্ডার লিস্ট', desc: 'অর্ডার দেখা, Complete ও Cancel/Refund' },
+  { key: 'deposits', label: 'ডিপোজিট ও TrxID', desc: 'ডিপোজিট যাচাই ও Approve/Reject' },
+  { key: 'messages', label: 'লাইভ মেসেজ', desc: 'কাস্টমার চ্যাট ও রিপ্লাই' },
+  { key: 'products', label: 'প্রোডাক্ট ও প্যাকেজ', desc: 'গেম, প্যাকেজ ও দাম পরিবর্তন' },
+  { key: 'layout', label: 'হোমপেজ সাজান', desc: 'হোমপেজ কার্ডের অবস্থান বদল' },
+  { key: 'spin', label: 'গিভঅ্যাওয়ে তালিকা', desc: 'শুধু বিজয়ীদের তালিকা দেখা' },
+  { key: 'tutorials', label: 'টিউটোরিয়াল ভিডিও', desc: 'ভিডিও গাইড যোগ ও এডিট' },
+  { key: 'reviews', label: 'কাস্টমার রিভিউ', desc: 'রিভিউ অনুমোদন ও বাতিল' },
+  { key: 'ads', label: 'ব্যানার ও বিজ্ঞাপন', desc: 'ব্যানার/অফার চালু বা বন্ধ' },
+];
+
 export interface SubAdminRecord {
   id: string;
   email: string;
@@ -392,6 +431,7 @@ export interface SubAdminRecord {
   active: boolean;
   role: 'sub_admin';
   addedBy: string;
+  permissions?: SubAdminPermissionKey[];
   updatedAt?: { seconds: number; nanoseconds: number } | Date | null;
 }
 
