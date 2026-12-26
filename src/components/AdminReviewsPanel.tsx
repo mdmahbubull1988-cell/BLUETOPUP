@@ -7,6 +7,7 @@ interface AdminReviewsPanelProps {
   isProcessing: boolean;
   onUpdateStatus: (review: CustomerReview, status: ReviewStatus) => Promise<void>;
   onDeleteReview: (reviewId: string) => Promise<void>;
+  onClearReviews?: (reviewIds: string[]) => Promise<void>;
 }
 
 function toMillis(ts: unknown): number {
@@ -34,10 +35,12 @@ export const AdminReviewsPanel: React.FC<AdminReviewsPanelProps> = ({
   isProcessing,
   onUpdateStatus,
   onDeleteReview,
+  onClearReviews,
 }) => {
   const [filter, setFilter] = useState<'all' | ReviewStatus>('all');
   const [search, setSearch] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   const stats = useMemo(() => {
     const approved = reviews.filter((r) => r.status === 'approved').length;
@@ -118,15 +121,55 @@ export const AdminReviewsPanel: React.FC<AdminReviewsPanelProps> = ({
           ))}
         </div>
 
-        <div className="relative w-full sm:w-64">
-          <Search className="w-4 h-4 text-[#7E93A9] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="নাম বা মন্তব্য দিয়ে খুঁজুন..."
-            className="w-full min-h-[40px] pl-9 pr-3 rounded-xl bg-[#F5FAFF] border border-[#D9E8F7] text-xs font-semibold text-[#0B2A4A] focus:outline-none focus:border-[#1472D6]"
-          />
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <div className="relative flex-1 sm:w-64">
+            <Search className="w-4 h-4 text-[#7E93A9] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="নাম বা মন্তব্য দিয়ে খুঁজুন..."
+              className="w-full min-h-[40px] pl-9 pr-3 rounded-xl bg-[#F5FAFF] border border-[#D9E8F7] text-xs font-semibold text-[#0B2A4A] focus:outline-none focus:border-[#1472D6]"
+            />
+          </div>
+
+          {onClearReviews && filteredReviews.length > 0 && (
+            confirmClearAll ? (
+              <div className="inline-flex items-center gap-1.5 bg-red-50 border border-red-200 rounded-xl px-2.5 py-1">
+                <span className="text-[11px] font-bold text-red-700">
+                  {filteredReviews.length}টি রিভিউ মুছবেন?
+                </span>
+                <button
+                  type="button"
+                  disabled={isProcessing}
+                  onClick={async () => {
+                    setConfirmClearAll(false);
+                    await onClearReviews(filteredReviews.map((r) => r.id));
+                  }}
+                  className="min-h-[28px] px-2.5 rounded-lg bg-red-600 text-white text-[11px] font-bold cursor-pointer"
+                >
+                  মুছুন
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearAll(false)}
+                  className="min-h-[28px] px-2 rounded-lg text-[11px] font-bold text-[#526A84] cursor-pointer"
+                >
+                  না
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={isProcessing}
+                onClick={() => setConfirmClearAll(true)}
+                className="min-h-[40px] px-3 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                সব মুছুন ({filteredReviews.length})
+              </button>
+            )
+          )}
         </div>
       </div>
 

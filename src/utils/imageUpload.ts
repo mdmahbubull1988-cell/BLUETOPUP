@@ -1,5 +1,6 @@
 export const MAX_PRODUCT_IMAGES = 5;
 export const MAX_IMAGE_CHAR_LENGTH = 84000;
+export const MAX_AVATAR_CHAR_LENGTH = 45000;
 
 function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -17,6 +18,48 @@ function loadImage(src: string): Promise<HTMLImageElement> {
     img.onerror = () => reject(new Error('সঠিক ছবির ফাইল নয়।'));
     img.src = src;
   });
+}
+
+export async function compressAvatarImage(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('শুধুমাত্র JPG, PNG বা WEBP ছবি আপলোড করা যাবে।');
+  }
+  const rawUrl = await readFileAsDataUrl(file);
+  const img = await loadImage(rawUrl);
+
+  const srcW = img.width || 1;
+  const srcH = img.height || 1;
+  const cropSize = Math.min(srcW, srcH);
+  const sx = Math.max(0, Math.round((srcW - cropSize) / 2));
+  const sy = Math.max(0, Math.round((srcH - cropSize) / 2));
+
+  const tryEncodeSquare = (dim: number, quality: number, mime: string): string => {
+    const canvas = document.createElement('canvas');
+    canvas.width = dim;
+    canvas.height = dim;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return rawUrl;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, dim, dim);
+    ctx.drawImage(img, sx, sy, cropSize, cropSize, 0, 0, dim, dim);
+    return canvas.toDataURL(mime, quality);
+  };
+
+  const attempts: Array<[number, number, string]> = [
+    [220, 0.82, 'image/webp'],
+    [200, 0.76, 'image/jpeg'],
+    [160, 0.68, 'image/jpeg'],
+    [128, 0.6, 'image/jpeg'],
+  ];
+
+  for (const [dim, q, mime] of attempts) {
+    const result = tryEncodeSquare(dim, q, mime);
+    if (result.length <= MAX_AVATAR_CHAR_LENGTH) {
+      return result;
+    }
+  }
+
+  throw new Error('ছবির সাইজ অনেক বড়, অনুগ্রহ করে অন্য একটি ছবি বেছে নিন।');
 }
 
 export async function compressGalleryImage(file: File): Promise<string> {

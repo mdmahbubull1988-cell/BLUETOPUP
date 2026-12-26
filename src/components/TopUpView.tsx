@@ -22,6 +22,7 @@ import type {
   StoreSettings,
 } from '../types';
 import { GameTileArt } from './GameArtwork';
+import { useBackHandler } from '../utils/mobileBackHandler';
 
 interface TopUpViewProps {
   game: GameItem;
@@ -59,6 +60,8 @@ const PackageThumbnail: React.FC<{
       <img
         src={src}
         alt={alt}
+        loading="lazy"
+        decoding="async"
         referrerPolicy="no-referrer"
         onError={() => setFailed(true)}
         className="w-9 h-9 rounded-lg object-cover border border-[#D9E8F7] bg-[#F5FAFF] shrink-0"
@@ -104,6 +107,7 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
   const [uidFormatVerified, setUidFormatVerified] = useState(false);
   const [uidError, setUidError] = useState<string | null>(null);
   const [confirmModalOpen, setConfirmModalOpen] = useState(false);
+  useBackHandler(confirmModalOpen, () => setConfirmModalOpen(false), 45);
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [selectedVariant, setSelectedVariant] = useState('');
   const [heroImgFailed, setHeroImgFailed] = useState(false);
@@ -193,9 +197,9 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
     [onLookupPlayerUid]
   );
 
-  // Automatic debounced UID -> Player Name lookup when valid 5–15 digit UID is entered
+  // Automatic debounced UID -> Player Name lookup when valid 5–15 digit UID is entered (open to guests too!)
   useEffect(() => {
-    if (!isSignedIn || !game.requiresUidCheck) return;
+    if (!game.requiresUidCheck) return;
     const cleaned = playerUid.trim();
     if (!/^[0-9]{5,15}$/.test(cleaned)) return;
 
@@ -204,7 +208,7 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
     }, 500);
 
     return () => window.clearTimeout(timer);
-  }, [isSignedIn, playerUid, playerRegion, game.requiresUidCheck, runUidLookup]);
+  }, [playerUid, playerRegion, game.requiresUidCheck, runUidLookup]);
 
   const handleUidChange = (val: string) => {
     setPlayerUid(val);
@@ -370,7 +374,7 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
                   {game.inputLabel} <span className="text-red-500">*</span>
                 </h3>
               </div>
-              {isSignedIn && isUidReady && (
+              {isUidReady && (
                 <span className="text-[11px] font-bold text-[#0F8A4D] inline-flex items-center gap-1">
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   Confirmed
@@ -378,28 +382,11 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
               )}
             </div>
 
-            {!isSignedIn ? (
-              <div className="p-4 rounded-xl bg-[#F5FAFF] border border-[#CFE3F9] space-y-3 text-center">
-                <div className="w-10 h-10 rounded-xl bg-[#EEF6FE] text-[#1472D6] flex items-center justify-center mx-auto">
-                  <Lock className="w-5 h-5" />
-                </div>
-                <div className="space-y-1">
-                  <p className="text-xs sm:text-sm font-bold text-[#0B2A4A]">
-                    অ্যাকাউন্ট ছাড়া শুধু প্রোডাক্ট দেখা যাবে
-                  </p>
-                  <p className="text-[11px] text-[#526A84] leading-relaxed">
-                    Player ID যাচাই ও অর্ডার করতে প্রথমে নাম, নাম্বার, পাসওয়ার্ড ও Google দিয়ে অ্যাকাউন্ট খুলুন।
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={onRequireSignIn}
-                  className="w-full min-h-[42px] px-4 rounded-xl bg-[#1472D6] hover:bg-[#0E5CB5] text-white text-xs font-bold transition-colors cursor-pointer"
-                >
-                  অ্যাকাউন্ট খুলুন / লগ ইন
-                </button>
-              </div>
-            ) : (
+            {!isSignedIn && (
+              <p className="mb-2.5 text-[11px] font-semibold text-[#1472D6]">
+                লগ ইন ছাড়াই ফ্রিতে আপনার Player ID ও নাম যাচাই করে দেখুন!
+              </p>
+            )}
             <>
             <div className="flex gap-2 min-w-0">
               <div className="relative flex-1 min-w-0">
@@ -509,7 +496,6 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
               </p>
             )}
             </>
-            )}
           </div>
 
           {/* Money-Back & Escrow Protection Box */}
@@ -666,6 +652,9 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
                       <img
                         src={activePreviewImage}
                         alt={selectedPkg.name}
+                        loading="eager"
+                        decoding="async"
+                        fetchPriority="high"
                         referrerPolicy="no-referrer"
                         onError={() => setHeroImgFailed(true)}
                         className="w-full h-full object-contain"
@@ -699,6 +688,8 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
                           <img
                             src={imgSrc}
                             alt={`${selectedPkg.name} preview ${idx + 1}`}
+                            loading="lazy"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-cover"
                           />
@@ -853,7 +844,7 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
                   ) : !isSignedIn ? (
                     <>
                       <Lock className="w-4 h-4" />
-                      অর্ডার করতে অ্যাকাউন্ট খুলুন
+                      অর্ডার করতে ১ ক্লিকে লগ ইন
                     </>
                   ) : !isUidReady ? (
                     'প্রথমে Player ID দিন ও যাচাই করুন'
@@ -912,7 +903,7 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
               {selectedOutOfStock
                 ? 'STOCK OUT'
                 : !isSignedIn
-                ? 'অ্যাকাউন্ট খুলুন'
+                ? '১ ক্লিকে লগ ইন'
                 : !isUidReady
                 ? 'ID যাচাই করুন'
                 : 'অর্ডার কনফার্ম'}

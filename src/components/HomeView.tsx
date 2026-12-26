@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ChevronRight,
@@ -81,22 +81,45 @@ const ProductCoverImage: React.FC<{
   shortCode: string;
   from: string;
   to: string;
-}> = ({ src, alt, shortCode, from, to }) => {
+  priority?: boolean;
+}> = ({ src, alt, shortCode, from, to, priority = false }) => {
   const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const imgRef = useRef<HTMLImageElement | null>(null);
 
   useEffect(() => {
     setFailed(false);
+    // If browser already cached this image, mark loaded immediately to avoid any fade flicker
+    const el = imgRef.current;
+    setLoaded(Boolean(el && el.complete && el.naturalWidth > 0));
   }, [src]);
 
   if (src && !failed) {
     return (
-      <img
-        src={src}
-        alt={alt}
-        referrerPolicy="no-referrer"
-        onError={() => setFailed(true)}
-        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-      />
+      <div className="relative w-full h-full overflow-hidden bg-[#E8F2FC]">
+        {!loaded && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-br from-[#EAF3FD] via-[#F4F9FF] to-[#E1EEFC] animate-pulse"
+          />
+        )}
+        <img
+          ref={imgRef}
+          src={src}
+          alt={alt}
+          width={480}
+          height={358}
+          loading={priority ? 'eager' : 'lazy'}
+          decoding="async"
+          fetchPriority={priority ? 'high' : 'low'}
+          referrerPolicy="no-referrer"
+          onLoad={() => setLoaded(true)}
+          onError={() => setFailed(true)}
+          className={`w-full h-full object-cover transition-[opacity,transform] duration-200 group-hover:scale-[1.03] ${
+            loaded ? 'opacity-100' : 'opacity-0'
+          }`}
+        />
+      </div>
     );
   }
 
@@ -132,6 +155,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [bannerIndex, setBannerIndex] = useState(0);
+  const [bannerDragOffset, setBannerDragOffset] = useState(0);
+  const [isBannerDragging, setIsBannerDragging] = useState(false);
+  const bannerDragStartXRef = React.useRef<number | null>(null);
+  const bannerMovedRef = React.useRef(false);
   const [adImgFailed, setAdImgFailed] = useState(false);
   const [failedBannerIds, setFailedBannerIds] = useState<Record<string, boolean>>({});
 
@@ -145,15 +172,53 @@ export const HomeView: React.FC<HomeViewProps> = ({
   );
 
   useEffect(() => {
-    if (activeBanners.length <= 1) return;
+    if (activeBanners.length <= 1 || isBannerDragging) return;
     const timer = window.setInterval(() => {
       setBannerIndex((prev) => (prev + 1) % activeBanners.length);
-    }, 3500);
+    }, 3800);
     return () => window.clearInterval(timer);
-  }, [activeBanners.length]);
+  }, [activeBanners.length, isBannerDragging]);
 
   const safeBannerIndex =
     activeBanners.length > 0 ? bannerIndex % activeBanners.length : 0;
+
+  const handleBannerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (activeBanners.length <= 1) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    bannerDragStartXRef.current = e.clientX;
+    bannerMovedRef.current = false;
+    setIsBannerDragging(true);
+    setBannerDragOffset(0);
+  };
+
+  const handleBannerPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (bannerDragStartXRef.current === null) return;
+    const dx = e.clientX - bannerDragStartXRef.current;
+    if (Math.abs(dx) > 6) bannerMovedRef.current = true;
+    const atStart = safeBannerIndex === 0 && dx > 0;
+    const atEnd = safeBannerIndex === activeBanners.length - 1 && dx < 0;
+    // Elastic rubber-band pull feel at slider edges
+    const damped = atStart || atEnd ? dx * 0.35 : dx;
+    setBannerDragOffset(damped);
+  };
+
+  const handleBannerPointerEnd = () => {
+    if (bannerDragStartXRef.current === null) return;
+    const dx = bannerDragOffset;
+    bannerDragStartXRef.current = null;
+    setIsBannerDragging(false);
+    setBannerDragOffset(0);
+
+    if (dx <= -48 && safeBannerIndex < activeBanners.length - 1) {
+      setBannerIndex(safeBannerIndex + 1);
+    } else if (dx >= 48 && safeBannerIndex > 0) {
+      setBannerIndex(safeBannerIndex - 1);
+    } else if (dx <= -48 && safeBannerIndex === activeBanners.length - 1) {
+      setBannerIndex(0);
+    } else if (dx >= 48 && safeBannerIndex === 0) {
+      setBannerIndex(activeBanners.length - 1);
+    }
+  };
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -166,6 +231,53 @@ export const HomeView: React.FC<HomeViewProps> = ({
     () => Array.from(new Set(categoryGames.map((g) => g.category).filter(Boolean))),
     [categoryGames]
   );
+
+  // Quietly warm small WebP product images into browser/SW cache after initial paint
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    if (conn?.saveData) return;
+
+    const urls = Array.from(
+      new Set(
+        games.flatMap((g) => [
+          g.imageUrl,
+          ...g.packages.map((p) => p.images?.[0]),
+        ])
+      )
+    ).filter((u): u is string => Boolean(u && u.startsWith('/assets/products/')));
+
+    if (urls.length === 0) return;
+
+    let cancelled = false;
+    const warmUp = () => {
+      if (cancelled) return;
+      urls.forEach((url, i) => {
+        window.setTimeout(() => {
+          if (cancelled) return;
+          const img = new Image();
+          img.decoding = 'async';
+          img.src = url;
+        }, i * 35);
+      });
+    };
+
+    const ric = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void }).requestIdleCallback;
+    const cic = (window as Window & { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback;
+
+    if (typeof ric === 'function') {
+      const id = ric(warmUp, { timeout: 1800 });
+      return () => {
+        cancelled = true;
+        cic?.(id);
+      };
+    }
+    const timer = window.setTimeout(warmUp, 700);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [games]);
 
   const filteredCategories = categories
     .map((category) => ({
@@ -207,18 +319,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
     );
 
     return items.sort((a, b) => {
-      const scoreA =
-        (a.game.id === DIRECT_STORE_GAME_ID ? 8 : 0) +
-        (a.pkg.isFlashSale ? 4 : 0) +
-        (a.pkg.images && a.pkg.images.length > 0 ? 2 : 0) +
-        (a.pkg.isFeatured ? 1 : 0);
-      const scoreB =
-        (b.game.id === DIRECT_STORE_GAME_ID ? 8 : 0) +
-        (b.pkg.isFlashSale ? 4 : 0) +
-        (b.pkg.images && b.pkg.images.length > 0 ? 2 : 0) +
-        (b.pkg.isFeatured ? 1 : 0);
-      if (scoreB !== scoreA) return scoreB - scoreA;
-      return (a.pkg.sortOrder ?? 100) - (b.pkg.sortOrder ?? 100);
+      const pkgOrderA = typeof a.pkg.sortOrder === 'number' ? a.pkg.sortOrder : 10000;
+      const pkgOrderB = typeof b.pkg.sortOrder === 'number' ? b.pkg.sortOrder : 10000;
+      if (pkgOrderA !== pkgOrderB) return pkgOrderA - pkgOrderB;
+      const gameOrderA = typeof a.game.sortOrder === 'number' ? a.game.sortOrder : 10000;
+      const gameOrderB = typeof b.game.sortOrder === 'number' ? b.game.sortOrder : 10000;
+      if (gameOrderA !== gameOrderB) return gameOrderA - gameOrderB;
+      return a.pkg.id.localeCompare(b.pkg.id);
     });
   }, [games, normalizedQuery]);
 
@@ -291,11 +398,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
               ছবি ও বিবরণ দেখে পছন্দের প্রোডাক্ট বা গেমিং ডায়মন্ড অর্ডার করুন · ৩০ মিনিট মানি-ব্যাক।
             </p>
             <div className="mt-1.5 flex flex-wrap items-center justify-center lg:justify-start gap-1.5 text-[11px] font-semibold">
-              <span
-                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                  storeActive ? 'bg-[#0F8A4D]' : 'bg-[#D97706]'
-                }`}
-              />
+              <span className="relative flex w-2 h-2 items-center justify-center shrink-0">
+                {storeActive && (
+                  <span
+                    aria-hidden="true"
+                    className="live-dot-ring absolute inset-0 rounded-full bg-[#0F8A4D]"
+                  />
+                )}
+                <span
+                  className={`relative w-1.5 h-1.5 rounded-full ${
+                    storeActive ? 'bg-[#0F8A4D]' : 'bg-[#D97706]'
+                  }`}
+                />
+              </span>
               <span className={storeActive ? 'text-[#0F8A4D]' : 'text-[#B45309]'}>
                 {storeActive ? 'অ্যাডমিন অনলাইন' : 'অ্যাডমিন অফলাইন / শিডিউলে'}
               </span>
@@ -320,11 +435,24 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </div>
 
-        {/* Dynamic Banner Slider */}
-        <div className="lg:col-span-7 min-w-0 relative rounded-2xl overflow-hidden border border-[#CFE3F9] shadow-sm min-h-[132px] sm:min-h-[160px] bg-[#0B4A93]">
+        {/* Dynamic Banner Slider (Swipeable with Thumb Pull & Elastic Edge Feel) */}
+        <div
+          onPointerDown={handleBannerPointerDown}
+          onPointerMove={handleBannerPointerMove}
+          onPointerUp={handleBannerPointerEnd}
+          onPointerCancel={handleBannerPointerEnd}
+          onPointerLeave={handleBannerPointerEnd}
+          className="lg:col-span-7 min-w-0 relative rounded-2xl overflow-hidden border border-[#CFE3F9] shadow-sm min-h-[132px] sm:min-h-[160px] bg-[#0B4A93] touch-pan-y select-none"
+        >
           <div
-            className="flex h-full w-full transition-transform duration-500 ease-out"
-            style={{ transform: `translateX(-${safeBannerIndex * 100}%)` }}
+            className={`flex h-full w-full will-change-transform ${
+              isBannerDragging
+                ? 'transition-none'
+                : 'transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]'
+            }`}
+            style={{
+              transform: `translate3d(calc(-${safeBannerIndex * 100}% + ${bannerDragOffset}px), 0, 0)`,
+            }}
           >
             {activeBanners.map((banner) => {
               const showBannerImg =
@@ -334,7 +462,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   key={banner.id}
                   role="button"
                   tabIndex={0}
-                  onClick={() => handleBannerAction(banner.targetGameId)}
+                  onClick={() => {
+                    if (bannerMovedRef.current) return;
+                    handleBannerAction(banner.targetGameId);
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
@@ -351,6 +482,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       <img
                         src={banner.imageUrl}
                         alt={banner.title}
+                        loading={banner.id === activeBanners[0]?.id ? 'eager' : 'lazy'}
+                        decoding="async"
+                        fetchPriority={banner.id === activeBanners[0]?.id ? 'high' : 'low'}
                         referrerPolicy="no-referrer"
                         onError={() =>
                           setFailedBannerIds((prev) => ({
@@ -406,12 +540,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </section>
 
       {/* Support & Android App Quick Action Strip */}
-      <section className="grid grid-cols-3 gap-1.5 sm:gap-3">
+      <section className="section-reveal grid grid-cols-3 gap-1.5 sm:gap-3" style={{ animationDelay: '60ms' }}>
         <a
           href={waUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="min-w-0 flex items-center gap-1.5 sm:gap-2.5 bg-white border border-[#D9E8F7] rounded-xl p-2 sm:p-2.5 shadow-xs hover:border-[#8CC0F2] transition-colors text-left min-h-[46px]"
+          className="touch-press min-w-0 flex items-center gap-1.5 sm:gap-2.5 bg-white border border-[#D9E8F7] rounded-xl p-2 sm:p-2.5 shadow-xs hover:border-[#8CC0F2] text-left min-h-[46px]"
         >
           <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg bg-[#EEF6FE] flex items-center justify-center shrink-0">
             <WhatsAppIcon className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -429,7 +563,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <button
           type="button"
           onClick={onOpenSupportModal}
-          className="min-w-0 flex items-center gap-1.5 sm:gap-2.5 bg-white border border-[#D9E8F7] rounded-xl p-2 sm:p-2.5 shadow-xs hover:border-[#8CC0F2] transition-colors text-left min-h-[46px] cursor-pointer"
+          className="touch-press min-w-0 flex items-center gap-1.5 sm:gap-2.5 bg-white border border-[#D9E8F7] rounded-xl p-2 sm:p-2.5 shadow-xs hover:border-[#8CC0F2] text-left min-h-[46px] cursor-pointer"
         >
           <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg bg-[#EEF6FE] flex items-center justify-center shrink-0">
             <TelegramIcon className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -447,7 +581,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <button
           type="button"
           onClick={onOpenInstallModal}
-          className="min-w-0 flex items-center gap-1.5 sm:gap-2.5 bg-white border border-[#D9E8F7] rounded-xl p-2 sm:p-2.5 shadow-xs hover:border-[#8CC0F2] transition-colors text-left min-h-[46px] cursor-pointer"
+          className="touch-press min-w-0 flex items-center gap-1.5 sm:gap-2.5 bg-white border border-[#D9E8F7] rounded-xl p-2 sm:p-2.5 shadow-xs hover:border-[#8CC0F2] text-left min-h-[46px] cursor-pointer"
         >
           <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg bg-emerald-50 flex items-center justify-center shrink-0">
             <AndroidAppIcon className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -585,7 +719,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     স্পিন, মিস্ট্রি বক্স ও স্ক্র্যাচ কার্ডে গিভঅ্যাওয়ে!
                   </h2>
                   <p className="text-[10px] sm:text-sm text-[#4D6178] mt-0.5 leading-snug line-clamp-1 sm:line-clamp-none">
-                    সার্ভার-যাচাইকৃত গেমে নিশ্চিত ক্যাশব্যাক ও ফ্রি ফায়ার ডায়মন্ড জিতুন!
+                    লগ ইন ছাড়াই ফ্রি ডেমো খেলুন — জিতলে আসল টাকা সাথে সাথে ওয়ালেটে!
                   </p>
                 </div>
               </div>
@@ -593,10 +727,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenSpin(primaryLaunchMode)}
-                className="min-h-[34px] sm:min-h-[46px] px-2.5 sm:px-6 rounded-xl sm:rounded-2xl bg-gradient-to-r from-[#1E88E5] to-[#1472D6] hover:from-[#1472D6] hover:to-[#0E5CB5] text-white text-[10px] sm:text-sm font-extrabold inline-flex items-center justify-center gap-1 sm:gap-2 shrink-0 shadow-[0_6px_16px_rgba(20,114,214,0.25)] cursor-pointer transition-all active:scale-[0.98] whitespace-nowrap"
+                className="touch-press light-sheen-btn min-h-[34px] sm:min-h-[46px] px-2.5 sm:px-6 rounded-xl sm:rounded-2xl bg-gradient-to-r from-[#1E88E5] to-[#1472D6] hover:from-[#1472D6] hover:to-[#0E5CB5] text-white text-[10px] sm:text-sm font-extrabold inline-flex items-center justify-center gap-1 sm:gap-2 shrink-0 shadow-[0_6px_16px_rgba(20,114,214,0.25)] cursor-pointer whitespace-nowrap"
               >
-                <Gift className="w-3 h-3 sm:w-4 sm:h-4 shrink-0" />
-                <span>{liveModes.length > 0 ? 'খেলুন' : 'দেখুন'}</span>
+                <Gift className="w-3 h-3 sm:w-4 sm:h-4 shrink-0 giveaway-float-slow" />
+                <span>{liveModes.length > 0 ? 'ফ্রি ডেমো / খেলুন' : 'দেখুন'}</span>
                 <ChevronRight className="w-3 h-3 sm:w-4 sm:h-4 shrink-0" />
               </button>
             </div>
@@ -616,7 +750,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     key={mode}
                     type="button"
                     onClick={() => onOpenSpin(mode)}
-                    className="group min-w-0 text-left rounded-xl sm:rounded-2xl bg-white/95 hover:bg-white border border-[#CFE3F9] hover:border-[#1472D6] p-2 sm:p-4 flex flex-col justify-between gap-1.5 sm:gap-3 shadow-[0_4px_14px_rgba(20,114,214,0.06)] hover:shadow-[0_10px_24px_rgba(20,114,214,0.14)] transition-all cursor-pointer"
+                    className="touch-press group min-w-0 text-left rounded-xl sm:rounded-2xl bg-white/95 hover:bg-white border border-[#CFE3F9] hover:border-[#1472D6] p-2 sm:p-4 flex flex-col justify-between gap-1.5 sm:gap-3 shadow-[0_4px_14px_rgba(20,114,214,0.06)] hover:shadow-[0_10px_24px_rgba(20,114,214,0.14)] cursor-pointer"
                   >
                     <div className="space-y-1 sm:space-y-2 min-w-0">
                       <div className="flex items-center justify-between gap-1">
@@ -685,6 +819,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <img
                   src={storeSettings.adImageUrl}
                   alt={storeSettings.adTitle || 'Sponsored promotion'}
+                  loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   onError={() => setAdImgFailed(true)}
                   className="w-full h-full object-cover"
@@ -776,6 +912,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         shortCode={game.shortCode}
                         from={game.gradientFrom}
                         to={game.gradientTo}
+                        priority={idx < 4}
                       />
                       {discountPct > 0 && (
                         <span className="absolute top-2 right-2 px-2 py-0.5 rounded-lg bg-[#0F8A4D] text-white font-mono-num text-[11px] font-bold shadow-xs">

@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { DEFAULT_SPIN_CONFIGS, SPIN_MODE_META } from '../data/catalog';
 import type {
+  GiveawayVault,
   SpinConfig,
   SpinConfigId,
   SpinPrize,
@@ -35,6 +36,9 @@ interface ModeSpinStats {
   revenueInCycle: number;
   prizeCostInCycle: number;
   netProfitInCycle: number;
+  poolBalance?: number;
+  lockedProfit?: number;
+  autoCreditEnabled?: boolean;
 }
 
 interface SpinStatsPayload extends ModeSpinStats {
@@ -45,13 +49,23 @@ interface SpinStatsPayload extends ModeSpinStats {
 interface AdminSpinPanelProps {
   spinConfigs: Record<SpinConfigId, SpinConfig>;
   spins: SpinRecord[];
+  giveawayVault?: GiveawayVault | null;
   adminSessionToken: string | null;
   isProcessing: boolean;
   onSaveSpinConfig: (
     configId: SpinConfigId,
     next: Omit<SpinConfig, 'id' | 'updatedAt'>
   ) => Promise<void>;
+  onUpdateGiveawayVault?: (payload: {
+    action: 'add' | 'withdraw' | 'settings';
+    amount?: number;
+    enabled?: boolean;
+    maxSinglePrize?: number;
+  }) => Promise<void>;
   onFulfillSpinReward: (spin: SpinRecord, action: 'credit' | 'deliver') => Promise<void>;
+  onFulfillAllPendingSpins?: (pendingSpins: SpinRecord[]) => Promise<void>;
+  onDeleteSpin?: (spinId: string) => Promise<void>;
+  onClearSpins?: (spinIds: string[]) => Promise<void>;
 }
 
 const MODE_ORDER: SpinConfigId[] = ['main', 'mystery_box', 'scratch_card'];
@@ -96,10 +110,15 @@ function formatDateTime(ts: unknown): string {
 export const AdminSpinPanel: React.FC<AdminSpinPanelProps> = ({
   spinConfigs,
   spins,
+  giveawayVault,
   adminSessionToken,
   isProcessing,
   onSaveSpinConfig,
+  onUpdateGiveawayVault,
   onFulfillSpinReward,
+  onFulfillAllPendingSpins,
+  onDeleteSpin,
+  onClearSpins,
 }) => {
   const [activeConfigId, setActiveConfigId] = useState<SpinConfigId>('main');
   const activeConfig = spinConfigs[activeConfigId] || DEFAULT_SPIN_CONFIGS[activeConfigId];
@@ -122,7 +141,48 @@ export const AdminSpinPanel: React.FC<AdminSpinPanelProps> = ({
   const [resettingCycle, setResettingCycle] = useState(false);
   const [winnerFilter, setWinnerFilter] = useState<'all' | 'pending' | 'done'>('all');
   const [winnerModeFilter, setWinnerModeFilter] = useState<'all' | SpinConfigId>('all');
+  const [confirmClearWins, setConfirmClearWins] = useState(false);
+  const [confirmDeleteWinId, setConfirmDeleteWinId] = useState<string | null>(null);
+  const [busyDeleteWinId, setBusyDeleteWinId] = useState<string | null>(null);
   const [panelMsg, setPanelMsg] = useState<string | null>(null);
+
+  // Pre-funded Prize Money Vault controls
+  const [vaultAmountInput, setVaultAmountInput] = useState('500');
+  const [vaultMaxPrizeInput, setVaultMaxPrizeInput] = useState(
+    String(giveawayVault?.maxSinglePrize ?? 100)
+  );
+  const [vaultBusy, setVaultBusy] = useState(false);
+
+  useEffect(() => {
+    if (giveawayVault?.maxSinglePrize) {
+      setVaultMaxPrizeInput(String(giveawayVault.maxSinglePrize));
+    }
+  }, [giveawayVault?.maxSinglePrize]);
+
+  const vaultBalance = Math.max(0, Math.round(Number(giveawayVault?.balance ?? 0)));
+  const vaultTotalFunded = Math.max(0, Math.round(Number(giveawayVault?.totalFunded ?? 0)));
+  const vaultTotalPaidOut = Math.max(0, Math.round(Number(giveawayVault?.totalPaidOut ?? 0)));
+  const vaultEnabled = Boolean(giveawayVault?.enabled ?? false);
+  const vaultAutoReady = vaultEnabled && vaultBalance > 0;
+
+  const handleVaultAction = async (
+    action: 'add' | 'withdraw' | 'settings',
+    opts?: { amount?: number; enabled?: boolean; maxSinglePrize?: number }
+  ) => {
+    if (!onUpdateGiveawayVault) return;
+    setVaultBusy(true);
+    setPanelMsg(null);
+    try {
+      await onUpdateGiveawayVault({
+        action,
+        amount: opts?.amount,
+        enabled: opts?.enabled,
+        maxSinglePrize: opts?.maxSinglePrize,
+      });
+    } finally {
+      setVaultBusy(false);
+    }
+  };
 
   useEffect(() => {
     setEnabled(activeConfig.enabled);
@@ -180,6 +240,9 @@ export const AdminSpinPanel: React.FC<AdminSpinPanelProps> = ({
               revenueInCycle: data.revenueInCycle,
               prizeCostInCycle: data.prizeCostInCycle,
               netProfitInCycle: data.netProfitInCycle,
+              poolBalance: data.poolBalance,
+              lockedProfit: data.lockedProfit,
+              autoCreditEnabled: data.autoCreditEnabled,
             },
           }));
         }
@@ -399,10 +462,25 @@ export const AdminSpinPanel: React.FC<AdminSpinPanelProps> = ({
     });
   }, [spins, winnerFilter, winnerModeFilter]);
 
+  const pendingWalletSpins = useMemo(
+    () =>
+      spins.filter(
+        (s) => s.prizeValue > 0 && s.rewardStatus === 'pending' && s.prizeType === 'wallet'
+      ),
+    [spins]
+  );
+
+  const pendingWalletTotal = useMemo(
+    () => pendingWalletSpins.reduce((sum, s) => sum + Math.round(s.prizeValue), 0),
+    [pendingWalletSpins]
+  );
+
   const pendingWinnersCount = useMemo(
     () => spins.filter((s) => s.prizeValue > 0 && s.rewardStatus === 'pending').length,
     [spins]
   );
+
+  const [confirmPayAll, setConfirmPayAll] = useState(false);
 
   const activeMeta = SPIN_MODE_META[activeConfigId];
 
@@ -430,6 +508,162 @@ export const AdminSpinPanel: React.FC<AdminSpinPanelProps> = ({
 
   return (
     <div className="space-y-5">
+      {/* Pre-Funded Prize Money Vault (Simple Auto-Credit Wallet Fund) */}
+      <div className="bg-white border-2 border-[#0F8A4D]/25 rounded-2xl p-5 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-200 text-[#0F8A4D] flex items-center justify-center shrink-0">
+              <Wallet className="w-6 h-6" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base sm:text-lg font-extrabold text-[#0B2A4A]">
+                  প্রাইজ মানি ফান্ড (অটো ওয়ালেট পেমেন্ট)
+                </h2>
+                <span
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold ${
+                    vaultAutoReady
+                      ? 'bg-emerald-100 text-[#0F8A4D]'
+                      : vaultEnabled
+                        ? 'bg-amber-100 text-[#B45309]'
+                        : 'bg-slate-200 text-slate-600'
+                  }`}
+                >
+                  {vaultAutoReady
+                    ? 'চালু — অটো যোগ হচ্ছে'
+                    : vaultEnabled
+                      ? 'টাকা শেষ — যোগ করুন'
+                      : 'বন্ধ'}
+                </span>
+              </div>
+              <p className="text-xs text-[#526A84] mt-0.5">
+                এখানে আগে থেকে প্রাইজ মানি জমা রাখুন। যে জিতবে সাথে সাথে এখান থেকে কেটে তার ওয়ালেটে অটো যোগ হয়ে যাবে — কোনো অ্যাপ্রুভাল লাগবে না!
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={vaultBusy || isProcessing || !onUpdateGiveawayVault}
+            onClick={() =>
+              void handleVaultAction('settings', {
+                enabled: !vaultEnabled,
+                maxSinglePrize: Math.max(1, Math.min(10000, Math.round(Number(vaultMaxPrizeInput) || 100))),
+              })
+            }
+            className={`min-h-[42px] px-4 rounded-xl text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer transition-colors shrink-0 ${
+              vaultEnabled
+                ? 'bg-[#0F8A4D] hover:bg-[#0B6F3D] text-white'
+                : 'bg-slate-100 hover:bg-slate-200 text-[#0B2A4A] border border-[#CFE3F9]'
+            }`}
+          >
+            <Power className="w-4 h-4" />
+            {vaultEnabled ? 'অটো পেমেন্ট চালু (বন্ধ করুন)' : 'অটো পেমেন্ট চালু করুন'}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3.5">
+            <p className="text-[11px] font-bold text-[#0F8A4D]">বাকি প্রাইজ মানি</p>
+            <p className="text-2xl font-extrabold font-mono-num text-[#0B2A4A] mt-0.5">
+              ৳{vaultBalance}
+            </p>
+          </div>
+          <div className="bg-[#F5FAFF] border border-[#D9E8F7] rounded-xl p-3.5">
+            <p className="text-[11px] font-bold text-[#526A84]">মোট জমা দিয়েছেন</p>
+            <p className="text-2xl font-extrabold font-mono-num text-[#1472D6] mt-0.5">
+              ৳{vaultTotalFunded}
+            </p>
+          </div>
+          <div className="bg-[#F5FAFF] border border-[#D9E8F7] rounded-xl p-3.5">
+            <p className="text-[11px] font-bold text-[#526A84]">অটো পেমেন্ট দেওয়া হয়েছে</p>
+            <p className="text-2xl font-extrabold font-mono-num text-[#0B2A4A] mt-0.5">
+              ৳{vaultTotalPaidOut}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {[100, 200, 500, 1000].map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              disabled={vaultBusy || isProcessing || !onUpdateGiveawayVault}
+              onClick={() => void handleVaultAction('add', { amount: preset })}
+              className="px-3.5 py-2 rounded-xl bg-[#EEF6FE] hover:bg-[#DCEBFC] text-[#1472D6] border border-[#CFE3F9] text-xs font-extrabold cursor-pointer transition-colors disabled:opacity-50"
+            >
+              +৳{preset} যোগ করুন
+            </button>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+          <div className="flex items-center gap-2">
+            <input
+              type="number"
+              min={1}
+              max={1000000}
+              value={vaultAmountInput}
+              onChange={(e) => setVaultAmountInput(e.target.value)}
+              placeholder="টাকার পরিমাণ"
+              className="flex-1 min-w-0 px-3 py-2.5 rounded-xl border border-[#CFE3F9] text-sm font-bold font-mono-num text-[#0B2A4A] focus:outline-none focus:ring-2 focus:ring-[#1472D6]/25"
+            />
+            <button
+              type="button"
+              disabled={vaultBusy || isProcessing || !onUpdateGiveawayVault}
+              onClick={() => {
+                const amt = Math.round(Number(vaultAmountInput) || 0);
+                if (amt > 0) void handleVaultAction('add', { amount: amt });
+              }}
+              className="px-4 py-2.5 rounded-xl bg-[#0F8A4D] hover:bg-[#0B6F3D] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            >
+              যোগ করুন
+            </button>
+            <button
+              type="button"
+              disabled={vaultBusy || isProcessing || !onUpdateGiveawayVault || vaultBalance <= 0}
+              onClick={() => {
+                const amt = Math.round(Number(vaultAmountInput) || 0);
+                if (amt > 0) void handleVaultAction('withdraw', { amount: amt });
+              }}
+              className="px-3.5 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-[#B45309] border border-amber-200 text-xs font-extrabold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            >
+              তুলে নিন
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <label className="text-[11px] font-bold text-[#526A84] shrink-0">
+              একবারে সর্বোচ্চ পুরস্কার (৳):
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={10000}
+              value={vaultMaxPrizeInput}
+              onChange={(e) => setVaultMaxPrizeInput(e.target.value)}
+              className="w-24 px-3 py-2.5 rounded-xl border border-[#CFE3F9] text-sm font-bold font-mono-num text-[#0B2A4A] focus:outline-none focus:ring-2 focus:ring-[#1472D6]/25"
+            />
+            <button
+              type="button"
+              disabled={vaultBusy || isProcessing || !onUpdateGiveawayVault}
+              onClick={() =>
+                void handleVaultAction('settings', {
+                  enabled: vaultEnabled,
+                  maxSinglePrize: Math.max(
+                    1,
+                    Math.min(10000, Math.round(Number(vaultMaxPrizeInput) || 100))
+                  ),
+                })
+              }
+              className="px-3.5 py-2.5 rounded-xl bg-[#1472D6] hover:bg-[#0E5CB5] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            >
+              লিমিট সেভ
+            </button>
+          </div>
+        </div>
+      </div>
+
       {/* 3-Mode Game Selector */}
       <div className="bg-white border border-[#D9E8F7] rounded-2xl p-4 shadow-xs space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -550,15 +784,23 @@ export const AdminSpinPanel: React.FC<AdminSpinPanelProps> = ({
             </div>
             <div>
               <h2 className="text-base sm:text-lg font-extrabold text-[#0B2A4A]">
-                {activeMeta.name} — Profit-Protected System
+                {activeMeta.name} — ৭০% পুল / ৩০% নিশ্চিত লাভ (৳0 ইনভেস্ট)
               </h2>
               <p className="text-xs text-[#526A84] mt-0.5">
-                {activeConfigId === 'main'
-                  ? '৫ টাকায় স্পিন হুইল — ৫০ স্পিনে অ্যাডমিনের নিশ্চিত লাভ + কাস্টমার গিভঅ্যাওয়ে।'
-                  : activeConfigId === 'mystery_box'
-                    ? '১০ টাকায় ৩টি বক্সের যেকোনো ১টি — প্রতিটি কাস্টমার কমপক্ষে ৳৫ ক্যাশব্যাক পাবে, লস নেই!'
-                    : '২০ টাকায় ঘষে জিতুন — প্রতি কার্ডেই সর্বনিম্ন ৳১০ ক্যাশব্যাক থেকে ১০০ ডায়মন্ড জ্যাকপট!'}
+                প্রতি খেলার ৭০% জমা হয় শেয়ারড প্রাইজ পুলে এবং ৩০% আপনার লকড লাভ। শুধু নগদ ওয়ালেট ক্যাশ — পুলে টাকা থাকলেই সাথে সাথে বিজয়ীর ওয়ালেটে অটো যোগ হবে!
               </p>
+              <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border bg-white border-[#D9E8F7]">
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    vaultAutoReady || stats?.autoCreditEnabled ? 'bg-[#0F8A4D]' : 'bg-amber-500'
+                  }`}
+                />
+                {vaultAutoReady
+                  ? `অটো ওয়ালেট পেমেন্ট চালু আছে (প্রাইজ ফান্ডে ৳${vaultBalance} বাকি)`
+                  : stats?.autoCreditEnabled
+                    ? 'অটো ওয়ালেট পেমেন্ট চালু আছে (সার্ভার পুল সক্রিয়)'
+                    : 'অটো পেমেন্ট চালু করতে উপরে প্রাইজ মানি ফান্ডে টাকা যোগ করে চালু করুন'}
+              </div>
             </div>
           </div>
 
@@ -599,61 +841,56 @@ export const AdminSpinPanel: React.FC<AdminSpinPanelProps> = ({
           </div>
         )}
 
-        {/* Live Current Cycle KPI Strip */}
+        {/* Live Real Prize Pool & 30% Locked Profit Strip */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
-          <div className="bg-[#F5FAFF] border border-[#D9E8F7] rounded-xl p-3.5">
-            <div className="flex items-center justify-between text-[11px] font-semibold text-[#526A84]">
-              <span>চলমান সাইকেল ({activeMeta.name})</span>
-            </div>
+          <div className="bg-[#EEF6FE] border border-[#CFE3F9] rounded-xl p-3.5">
+            <span className="text-[11px] font-semibold text-[#1472D6]">
+              শেয়ারড প্রাইজ পুল (৭০% · ৩ গেম)
+            </span>
             <p className="mt-1 text-lg font-extrabold text-[#0B2A4A] font-mono-num">
-              Cycle #{stats?.cycleNumber ?? 1}
+              ৳{(stats?.poolBalance ?? 0).toLocaleString()}
             </p>
             <span className="text-[11px] text-[#526A84] font-mono-num">
-              খেলা: {stats?.spinsInCycle ?? 0} / {stats?.targetSpinsPerCycle ?? parsedTarget}
+              Cycle #{stats?.cycleNumber ?? 1} · {stats?.spinsInCycle ?? 0}/{stats?.targetSpinsPerCycle ?? parsedTarget} খেলা
             </span>
           </div>
 
           <div className="bg-[#F5FAFF] border border-[#D9E8F7] rounded-xl p-3.5">
             <span className="text-[11px] font-semibold text-[#526A84]">
-              সাইকেলে মোট আয়
+              মোট আয় (খেলার ফি)
             </span>
             <p className="mt-1 text-lg font-extrabold text-[#1472D6] font-mono-num">
               ৳{(stats?.revenueInCycle ?? 0).toLocaleString()}
             </p>
             <span className="text-[11px] text-[#526A84] font-mono-num">
-              ফি ৳{parsedCost} × {stats?.spinsInCycle ?? 0} জন
+              ৳0 ইনভেস্ট · ফি ৳{parsedCost}
             </span>
           </div>
 
           <div className="bg-[#F5FAFF] border border-[#D9E8F7] rounded-xl p-3.5">
             <span className="text-[11px] font-semibold text-[#526A84]">
-              প্রাইজ উঠেছে (খরচ)
+              মোট পুরস্কার দেওয়া হয়েছে
             </span>
             <p className="mt-1 text-lg font-extrabold text-[#B45309] font-mono-num">
               ৳{(stats?.prizeCostInCycle ?? 0).toLocaleString()}
             </p>
             <span className="text-[11px] text-[#526A84]">
-              মোট {pendingWinnersCount} টি ডেলিভারি বাকি
+              {pendingWinnersCount > 0
+                ? `${pendingWinnersCount} টি পুরোনো পেন্ডিং`
+                : 'সব অটো পেমেন্ট সম্পন্ন'}
             </span>
           </div>
 
           <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5">
             <span className="text-[11px] font-semibold text-[#0B6F3D] flex items-center gap-1">
               <TrendingUp className="w-3.5 h-3.5" />
-              সাইকেলে নিট লাভ
+              মোট লকড লাভ (৩০%)
             </span>
-            <p
-              className={`mt-1 text-lg font-extrabold font-mono-num ${
-                (stats?.netProfitInCycle ?? 0) >= 0
-                  ? 'text-[#0F8A4D]'
-                  : 'text-red-600'
-              }`}
-            >
-              {(stats?.netProfitInCycle ?? 0) >= 0 ? '+' : ''}৳
-              {(stats?.netProfitInCycle ?? 0).toLocaleString()}
+            <p className="mt-1 text-lg font-extrabold font-mono-num text-[#0F8A4D]">
+              +৳{(stats?.lockedProfit ?? stats?.netProfitInCycle ?? 0).toLocaleString()}
             </p>
             <span className="text-[11px] text-[#0B6F3D]">
-              প্রফিট প্রোটেকশন সক্রিয়
+              কখনোই লস হবে না (সুরক্ষিত)
             </span>
           </div>
         </div>
@@ -960,6 +1197,44 @@ export const AdminSpinPanel: React.FC<AdminSpinPanelProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {onFulfillAllPendingSpins && pendingWalletSpins.length > 0 && (
+              confirmPayAll ? (
+                <div className="inline-flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 rounded-xl px-2.5 py-1">
+                  <span className="text-[11px] font-bold text-[#065F46]">
+                    {pendingWalletSpins.length} জন/খেলায় ৳{pendingWalletTotal} পাঠাবেন?
+                  </span>
+                  <button
+                    type="button"
+                    disabled={isProcessing}
+                    onClick={() => {
+                      setConfirmPayAll(false);
+                      void onFulfillAllPendingSpins(pendingWalletSpins);
+                    }}
+                    className="min-h-[28px] px-2.5 rounded-lg bg-[#0F8A4D] text-white text-[11px] font-bold cursor-pointer"
+                  >
+                    নিশ্চিত
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmPayAll(false)}
+                    className="min-h-[28px] px-2 rounded-lg text-[11px] font-bold text-[#526A84] cursor-pointer"
+                  >
+                    না
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isProcessing}
+                  onClick={() => setConfirmPayAll(true)}
+                  className="min-h-[34px] px-3 rounded-xl bg-[#0F8A4D] hover:bg-[#0B6F3D] disabled:opacity-60 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                >
+                  <Wallet className="w-3.5 h-3.5" />
+                  সব পেন্ডিং দিন ({pendingWalletSpins.length}টি · ৳{pendingWalletTotal})
+                </button>
+              )
+            )}
+
             <select
               aria-label="Filter winners by game mode"
               value={winnerModeFilter}
@@ -985,7 +1260,10 @@ export const AdminSpinPanel: React.FC<AdminSpinPanelProps> = ({
                 <button
                   key={tab}
                   type="button"
-                  onClick={() => setWinnerFilter(tab)}
+                  onClick={() => {
+                    setWinnerFilter(tab);
+                    setConfirmClearWins(false);
+                  }}
                   className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${
                     winnerFilter === tab
                       ? 'bg-white text-[#1472D6] shadow-xs'
@@ -996,6 +1274,44 @@ export const AdminSpinPanel: React.FC<AdminSpinPanelProps> = ({
                 </button>
               ))}
             </div>
+
+            {onClearSpins && winners.length > 0 && (
+              confirmClearWins ? (
+                <div className="inline-flex items-center gap-1.5 bg-red-50 border border-red-200 rounded-xl px-2.5 py-1">
+                  <span className="text-[11px] font-bold text-red-700">
+                    {winners.length}টি রেকর্ড মুছবেন?
+                  </span>
+                  <button
+                    type="button"
+                    disabled={isProcessing}
+                    onClick={async () => {
+                      setConfirmClearWins(false);
+                      await onClearSpins(winners.map((w) => w.id));
+                    }}
+                    className="min-h-[28px] px-2.5 rounded-lg bg-red-600 text-white text-[11px] font-bold cursor-pointer"
+                  >
+                    মুছুন
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearWins(false)}
+                    className="min-h-[28px] px-2 rounded-lg text-[11px] font-bold text-[#526A84] cursor-pointer"
+                  >
+                    না
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isProcessing}
+                  onClick={() => setConfirmClearWins(true)}
+                  className="min-h-[34px] px-3 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  সব মুছুন ({winners.length})
+                </button>
+              )
+            )}
           </div>
         </div>
 
@@ -1080,6 +1396,50 @@ export const AdminSpinPanel: React.FC<AdminSpinPanelProps> = ({
                           </>
                         )}
                       </span>
+                    )}
+                    {onDeleteSpin && (
+                      confirmDeleteWinId === win.id ? (
+                        <div className="inline-flex items-center gap-1 bg-red-50 border border-red-200 rounded-lg px-2 py-0.5">
+                          <button
+                            type="button"
+                            disabled={isProcessing || busyDeleteWinId === win.id}
+                            onClick={async () => {
+                              setBusyDeleteWinId(win.id);
+                              setConfirmDeleteWinId(null);
+                              try {
+                                await onDeleteSpin(win.id);
+                              } finally {
+                                setBusyDeleteWinId(null);
+                              }
+                            }}
+                            className="min-h-[28px] px-2 rounded bg-red-600 text-white text-[10px] font-bold cursor-pointer"
+                          >
+                            নিশ্চিত
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteWinId(null)}
+                            className="min-h-[28px] px-1.5 text-[10px] font-bold text-[#526A84] cursor-pointer"
+                          >
+                            না
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isProcessing || busyDeleteWinId === win.id}
+                          onClick={() => setConfirmDeleteWinId(win.id)}
+                          aria-label="প্রাইজ রেকর্ড মুছুন"
+                          title="এই প্রাইজ রেকর্ডটি মুছে ফেলুন"
+                          className="min-w-[36px] min-h-[36px] rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 flex items-center justify-center cursor-pointer disabled:opacity-50"
+                        >
+                          {busyDeleteWinId === win.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      )
                     )}
                   </div>
                 </div>

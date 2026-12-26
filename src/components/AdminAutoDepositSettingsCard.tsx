@@ -8,6 +8,7 @@ import {
   Save,
   ShieldAlert,
 } from 'lucide-react';
+import { auth } from '../firebase';
 import type { StoreSettings } from '../types';
 import { PaymentMethodMark } from './GameArtwork';
 
@@ -59,14 +60,28 @@ export const AdminAutoDepositSettingsCard: React.FC<AdminAutoDepositSettingsCard
   useEffect(() => {
     let active = true;
     const loadStatus = async () => {
-      if (!adminSessionToken) {
-        setServerConfigured(null);
-        return;
-      }
       try {
-        const res = await fetch('/api/sms-status', {
-          headers: { Authorization: `Bearer ${adminSessionToken}` },
+        let token = adminSessionToken;
+        if (auth.currentUser) {
+          try {
+            token = await auth.currentUser.getIdToken();
+          } catch {
+            // keep adminSessionToken fallback
+          }
+        }
+        if (!token) {
+          if (active) setServerConfigured(null);
+          return;
+        }
+        let res = await fetch('/api/sms-status', {
+          headers: { Authorization: `Bearer ${token}` },
         });
+        // Express preview server checks adminSessionToken instead of Firebase ID token
+        if (!res.ok && adminSessionToken && token !== adminSessionToken) {
+          res = await fetch('/api/sms-status', {
+            headers: { Authorization: `Bearer ${adminSessionToken}` },
+          });
+        }
         if (!res.ok) {
           if (active) setServerConfigured(false);
           return;
@@ -246,6 +261,41 @@ export const AdminAutoDepositSettingsCard: React.FC<AdminAutoDepositSettingsCard
             নিরাপত্তার জন্য সিক্রেট কী এখানে দেখানো হয় না — সার্ভার এনভায়রনমেন্টে সংরক্ষিত থাকে।
           </p>
         </div>
+      </div>
+
+      {/* Compact 3-Step Vercel + Android SMS Forwarder Setup Guide */}
+      <div className="rounded-xl bg-[#F5FAFF] border border-[#D9E8F7] p-3.5 space-y-2 text-xs text-[#0B2A4A]">
+        <p className="font-extrabold text-[#0B4A93]">
+          অটো টাকা যোগ চালু করার ৩টি সহজ ধাপ:
+        </p>
+        <ol className="list-decimal list-inside space-y-1.5 text-[11px] text-[#355B86] leading-relaxed">
+          <li>
+            <strong>Vercel → Settings → Environment Variables</strong>-এ{' '}
+            <code className="px-1 py-0.5 rounded bg-white border border-[#D9E8F7] font-mono-num">
+              FIREBASE_SERVICE_ACCOUNT_JSON
+            </code>{' '}
+            (glox-topup Firebase Service Account JSON এক লাইনে) ও{' '}
+            <code className="px-1 py-0.5 rounded bg-white border border-[#D9E8F7] font-mono-num">
+              SMS_WEBHOOK_SECRET
+            </code>{' '}
+            (নিজের লম্বা গোপন কোড) যোগ করে Redeploy দিন।
+          </li>
+          <li>
+            আপনার বিকাশ/নগদ/রকেট সিম থাকা Android ফোনে <strong>SMS Forwarder</strong> অ্যাপে
+            উপরের Webhook URL বসান, Header দিন{' '}
+            <code className="px-1 py-0.5 rounded bg-white border border-[#D9E8F7] font-mono-num">
+              x-webhook-secret
+            </code>{' '}
+            (একই গোপন কোড), আর JSON Body দিন:{' '}
+            <code className="px-1 py-0.5 rounded bg-white border border-[#D9E8F7] font-mono-num">
+              {`{"from":"[from]","text":"[text]"}`}
+            </code>
+          </li>
+          <li>
+            একটি টেস্ট SMS পাঠিয়ে <strong>SMS ইনবক্স</strong> ট্যাবে দেখুন — TrxID ও টাকা মিললেই
+            কাস্টমারের ওয়ালেটে টাকা অটোমেটিক যোগ হয়ে যাবে।
+          </li>
+        </ol>
       </div>
 
       <div>

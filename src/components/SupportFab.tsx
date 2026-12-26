@@ -7,6 +7,8 @@ interface SupportFabProps {
   hasStickyBar: boolean;
   whatsappNumber: string;
   telegramLink?: string;
+  unreadCount?: number;
+  onOpenChat: () => void;
   onOpenSupportModal: () => void;
 }
 
@@ -14,6 +16,8 @@ export const SupportFab: React.FC<SupportFabProps> = ({
   hasStickyBar,
   whatsappNumber,
   telegramLink,
+  unreadCount = 0,
+  onOpenChat,
   onOpenSupportModal,
 }) => {
   const [open, setOpen] = useState(false);
@@ -31,20 +35,42 @@ export const SupportFab: React.FC<SupportFabProps> = ({
     >
       <div className="flex items-center gap-2">
         {!open && (
-          <a
-            href={waUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0F8A4D] text-white text-xs font-semibold shadow-md hover:bg-[#0B6F3D] transition-colors whitespace-nowrap"
+          <button
+            type="button"
+            onClick={onOpenChat}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#1472D6] text-white text-xs font-semibold shadow-md hover:bg-[#0F5FB5] transition-colors whitespace-nowrap cursor-pointer"
           >
             <MessageCircle className="w-3.5 h-3.5" />
-            WhatsApp সাহায্য
-          </a>
+            <span>অ্যাডমিনকে মেসেজ</span>
+            {unreadCount > 0 && (
+              <span className="ml-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-extrabold flex items-center justify-center">
+                {unreadCount}
+              </span>
+            )}
+          </button>
         )}
 
         <div className="relative flex flex-col items-end">
           {open && (
-            <div className="mb-2.5 flex flex-col gap-2 bg-white border border-[#D9E8F7] rounded-2xl p-2 shadow-lg min-w-[195px]">
+            <div className="mb-2.5 flex flex-col gap-1.5 bg-white border border-[#D9E8F7] rounded-2xl p-2 shadow-lg min-w-[215px]">
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onOpenChat();
+                }}
+                className="flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl bg-[#EEF6FE] hover:bg-[#DFEEFC] text-left text-xs font-bold text-[#0B4A93] transition-colors cursor-pointer min-h-[44px]"
+              >
+                <span className="flex items-center gap-2.5">
+                  <MessageCircle className="w-5 h-5 text-[#1472D6] shrink-0" />
+                  <span>অ্যাডমিনকে মেসেজ (লাইভ)</span>
+                </span>
+                {unreadCount > 0 && (
+                  <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-extrabold flex items-center justify-center shrink-0">
+                    {unreadCount}
+                  </span>
+                )}
+              </button>
               <a
                 href={waUrl}
                 target="_blank"
@@ -85,11 +111,16 @@ export const SupportFab: React.FC<SupportFabProps> = ({
             type="button"
             onClick={() => setOpen((prev) => !prev)}
             aria-label={open ? 'Close support menu' : 'Open support menu'}
-            className={`w-12 h-12 rounded-2xl flex items-center justify-center text-white shadow-lg transition-colors cursor-pointer ${
-              open ? 'bg-[#0B2A4A]' : 'bg-[#0F8A4D] hover:bg-[#0B6F3D]'
+            className={`relative w-12 h-12 rounded-2xl flex items-center justify-center text-white shadow-lg transition-colors cursor-pointer ${
+              open ? 'bg-[#0B2A4A]' : 'bg-[#1472D6] hover:bg-[#0F5FB5]'
             }`}
           >
-            {open ? <X className="w-5 h-5" /> : <PhoneCall className="w-5 h-5" />}
+            {open ? <X className="w-5 h-5" /> : <MessageCircle className="w-5 h-5" />}
+            {!open && unreadCount > 0 && (
+              <span className="absolute -top-1.5 -right-1.5 min-w-[20px] h-[20px] px-1 rounded-full bg-red-500 text-white text-[10px] font-extrabold flex items-center justify-center border-2 border-white shadow-sm">
+                {unreadCount > 9 ? '9+' : unreadCount}
+              </span>
+            )}
           </button>
         </div>
       </div>

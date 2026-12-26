@@ -1464,7 +1464,9 @@ export const SpinGiveawayView: React.FC<SpinGiveawayViewProps> = ({
                   {lastResult.isDemo
                     ? `এটি ফ্রি ডেমো প্রিভিউ ছিল। আসল প্রাইজ জিততে ৳${config.spinCost} দিয়ে রিয়েল প্লে করুন!`
                     : lastResult.prizeValue > 0
-                    ? 'অ্যাডমিন প্যানেলে আপনার জেতার রেকর্ড যুক্ত হয়েছে—শীঘ্রই প্রাইজ পৌঁছে দেওয়া হবে!'
+                    ? lastResult.rewardStatus === 'credited'
+                      ? `৳${lastResult.prizeValue} সাথে সাথেই আপনার ওয়ালেটে যোগ হয়েছে!`
+                      : `৳${lastResult.prizeValue} জেতার রেকর্ড সেভ হয়েছে — দ্রুত আপনার ওয়ালেটে যোগ হবে!`
                     : 'মন খারাপ করবেন না, পরের বারে বড় প্রাইজ জেতার দারুণ সুযোগ আছে!'}
                 </p>
               </div>

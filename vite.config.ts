@@ -14,6 +14,9 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         useCredentials: true,
         includeAssets: [
+          'favicon.ico',
+          'favicon-32x32.png',
+          'favicon-48x48.png',
           'icon.svg',
           'apple-touch-icon.png',
           'pwa-192x192.png',
@@ -22,7 +25,7 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'BlueTopUp — Instant Gaming Top-Up',
+          name: 'BlueTopUp',
           short_name: 'BlueTopUp',
           description: 'Gaming diamond, membership, and voucher top-up storefront optimized for mobile and desktop.',
           theme_color: '#1472D6',
@@ -57,8 +60,15 @@ export default defineConfig(() => {
           clientsClaim: true,
           cleanupOutdatedCaches: true,
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          navigateFallbackDenylist: [/^\/api\//, /^\/robots\.txt$/, /^\/sitemap\.xml$/],
+          globPatterns: ['**/*.{js,css,html,ico,svg,woff2}', '*.png'],
+          navigateFallbackDenylist: [
+            /^\/api\//,
+            /^\/robots\.txt$/,
+            /^\/sitemap\.xml$/,
+            /^\/screens(?:\.html|\/)/,
+            /^\/favicon/,
+            /\.(?:png|jpg|jpeg|webp|svg|ico|html|webmanifest)$/i,
+          ],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
@@ -88,12 +98,24 @@ export default defineConfig(() => {
                 },
               },
             },
+            {
+              urlPattern: /\/(?:assets\/(?:products|aistudio)|src\/assets\/images)\/.*\.(?:webp|jpg|jpeg|png)$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'product-images-cache',
+                expiration: {
+                  maxEntries: 80,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
           ],
         },
         devOptions: {
-          enabled: true,
-          type: 'classic',
-          navigateFallback: 'index.html',
+          enabled: false,
         },
       }),
       // Copies src/assets into dist/ so root-relative URLs like
@@ -118,6 +140,21 @@ export default defineConfig(() => {
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
+      },
+    },
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id: string) {
+            if (!id.includes('node_modules')) return;
+            if (id.includes('firebase')) return 'vendor-firebase';
+            if (id.includes('react-dom') || id.includes('/react/') || id.includes('scheduler')) {
+              return 'vendor-react';
+            }
+            if (id.includes('framer-motion') || id.includes('/motion/')) return 'vendor-motion';
+            if (id.includes('lucide-react')) return 'vendor-icons';
+          },
+        },
       },
     },
     server: {

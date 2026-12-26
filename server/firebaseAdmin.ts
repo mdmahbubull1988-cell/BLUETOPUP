@@ -12,6 +12,7 @@ interface FirebaseAppletConfig {
 
 export interface FirebaseAdminState {
   configured: boolean;
+  mode?: 'service_account' | 'adc';
   reason?: string;
   app: App | null;
   auth: Auth | null;
@@ -106,9 +107,84 @@ export function getFirebaseAdminState(): FirebaseAdminState {
 
   const rawServiceAccount = (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim();
   const appletCfg = readAppletConfig();
-  const databaseId = (appletCfg.firestoreDatabaseId || '').trim();
+  const databaseId = (
+    appletCfg.firestoreDatabaseId ||
+    process.env.FIREBASE_DATABASE_ID ||
+    '(default)'
+  ).trim();
+  const configuredProjectId = (
+    appletCfg.projectId ||
+    process.env.FIREBASE_PROJECT_ID ||
+    ''
+  ).trim();
 
-  if (!rawServiceAccount) {
+  if (configuredProjectId === 'remixed-project-id' || databaseId === 'remixed-firestore-database-id') {
+    cachedState = {
+      configured: false,
+      reason: 'placeholder_config',
+      app: null,
+      auth: null,
+      firestore: null,
+      adapter: null,
+      databaseId,
+    };
+    return cachedState;
+  }
+
+  // Prefer explicit service account JSON only if provided externally; otherwise use ADC with projectId.
+  if (rawServiceAccount) {
+    let parsedCred: ServiceAccount & { project_id?: string; private_key?: string };
+    try {
+      parsedCred = JSON.parse(rawServiceAccount) as ServiceAccount & {
+        project_id?: string;
+        private_key?: string;
+      };
+      if (!parsedCred || typeof parsedCred !== 'object') {
+        throw new Error('Service account JSON must be an object');
+      }
+    } catch {
+      console.warn('[auto-deposit] FIREBASE_SERVICE_ACCOUNT_JSON is not valid JSON; trying ADC.');
+      parsedCred = {};
+    }
+
+    if (parsedCred.private_key || parsedCred.privateKey) {
+      try {
+        const projectId = (configuredProjectId || parsedCred.project_id || parsedCred.projectId || '').trim();
+        const adminApp = getApps().length
+          ? getApp()
+          : initializeApp({
+              credential: cert(parsedCred),
+              ...(projectId ? { projectId } : {}),
+            });
+
+        const firestore =
+          databaseId && databaseId !== '(default)'
+            ? getFirestore(adminApp, databaseId)
+            : getFirestore(adminApp);
+        const auth = getAuth(adminApp);
+        const adapter = createFirestoreAdapter(firestore);
+
+        cachedState = {
+          configured: true,
+          mode: 'service_account',
+          app: adminApp,
+          auth,
+          firestore,
+          adapter,
+          databaseId,
+        };
+        return cachedState;
+      } catch (err) {
+        console.warn(
+          '[auto-deposit] Failed to initialize firebase-admin with service account:',
+          err instanceof Error ? err.message : 'unknown error'
+        );
+      }
+    }
+  }
+
+  // Use ADC only when explicitly enabled (after granting Cloud Datastore User IAM to the runtime service account).
+  if (process.env.ENABLE_FIREBASE_ADC !== 'true') {
     cachedState = {
       configured: false,
       reason: 'missing_service_account_env',
@@ -121,17 +197,10 @@ export function getFirebaseAdminState(): FirebaseAdminState {
     return cachedState;
   }
 
-  let parsedCred: ServiceAccount & { project_id?: string };
-  try {
-    parsedCred = JSON.parse(rawServiceAccount) as ServiceAccount & { project_id?: string };
-    if (!parsedCred || typeof parsedCred !== 'object') {
-      throw new Error('Service account JSON must be an object');
-    }
-  } catch {
-    console.warn('[auto-deposit] FIREBASE_SERVICE_ACCOUNT_JSON is not valid JSON; feature disabled.');
+  if (!configuredProjectId) {
     cachedState = {
       configured: false,
-      reason: 'invalid_service_account_json',
+      reason: 'missing_project_id',
       app: null,
       auth: null,
       firestore: null,
@@ -142,12 +211,10 @@ export function getFirebaseAdminState(): FirebaseAdminState {
   }
 
   try {
-    const projectId = (appletCfg.projectId || parsedCred.project_id || parsedCred.projectId || '').trim();
     const adminApp = getApps().length
       ? getApp()
       : initializeApp({
-          credential: cert(parsedCred),
-          ...(projectId ? { projectId } : {}),
+          projectId: configuredProjectId,
         });
 
     const firestore =
@@ -159,6 +226,7 @@ export function getFirebaseAdminState(): FirebaseAdminState {
 
     cachedState = {
       configured: true,
+      mode: 'adc',
       app: adminApp,
       auth,
       firestore,
@@ -168,7 +236,7 @@ export function getFirebaseAdminState(): FirebaseAdminState {
     return cachedState;
   } catch (err) {
     console.warn(
-      '[auto-deposit] Failed to initialize firebase-admin:',
+      '[auto-deposit] Failed to initialize firebase-admin with ADC:',
       err instanceof Error ? err.message : 'unknown error'
     );
     cachedState = {

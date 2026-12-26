@@ -343,6 +343,87 @@
         "reason": { "type": "string", "maxLength": 240 }
       },
       "required": ["method", "rawText", "status", "createdAt"]
+    },
+    "GiveawayVault": {
+      "title": "GiveawayVault",
+      "description": "Admin pre-funded prize money vault powering instant atomic giveaway payouts without server IAM.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "enum": ["shared"] },
+        "balance": { "type": "number" },
+        "totalFunded": { "type": "number" },
+        "totalPaidOut": { "type": "number" },
+        "maxSinglePrize": { "type": "number" },
+        "enabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "balance", "totalFunded", "totalPaidOut", "maxSinglePrize", "enabled", "updatedAt"]
+    },
+    "SubAdminRecord": {
+      "title": "SubAdminRecord",
+      "description": "Owner-managed limited sub-admin access records keyed by lowercase email.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 120 },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "active": { "type": "boolean" },
+        "role": { "type": "string", "enum": ["sub_admin"] },
+        "addedBy": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "email", "displayName", "active", "role", "addedBy", "updatedAt"]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Append-only owner-readable audit trail of admin and sub-admin actions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "enum": ["owner", "sub_admin"] },
+        "action": { "type": "string", "maxLength": 64 },
+        "summary": { "type": "string", "maxLength": 240 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorEmail", "actorRole", "action", "summary", "targetId", "createdAt"]
+    },
+    "SupportThread": {
+      "title": "SupportThread",
+      "description": "Live customer-to-admin support conversation summary and unread counters.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 80 },
+        "userEmail": { "type": "string", "maxLength": 120 },
+        "userPhone": { "type": "string", "maxLength": 20 },
+        "lastMessageText": { "type": "string", "maxLength": 180 },
+        "lastMessageSender": { "type": "string", "enum": ["user", "admin"] },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "unreadByAdmin": { "type": "integer", "minimum": 0, "maximum": 10000 },
+        "unreadByUser": { "type": "integer", "minimum": 0, "maximum": 10000 },
+        "status": { "type": "string", "enum": ["open", "resolved"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "userName", "userEmail", "lastMessageText", "lastMessageSender", "lastMessageAt", "unreadByAdmin", "unreadByUser", "status", "createdAt", "updatedAt"]
+    },
+    "SupportMessage": {
+      "title": "SupportMessage",
+      "description": "Immutable live chat message inside a customer support thread.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "threadId": { "type": "string", "maxLength": 128 },
+        "senderId": { "type": "string", "maxLength": 128 },
+        "senderRole": { "type": "string", "enum": ["user", "admin"] },
+        "senderName": { "type": "string", "maxLength": 80 },
+        "text": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "threadId", "senderId", "senderRole", "senderName", "text", "createdAt"]
     }
   },
   "firestore": {
@@ -413,6 +494,26 @@
     "/smsInbox/{smsId}": {
       "schema": { "$ref": "#/entities/SmsInboxRecord" },
       "description": "Admin read-only inbox of payment SMS received by the server webhook."
+    },
+    "/giveawayVault/{vaultId}": {
+      "schema": { "$ref": "#/entities/GiveawayVault" },
+      "description": "Admin pre-funded giveaway prize money vault used for instant atomic auto-credit payouts."
+    },
+    "/subAdmins/{subAdminId}": {
+      "schema": { "$ref": "#/entities/SubAdminRecord" },
+      "description": "Owner-managed sub-admin accounts with limited operational rights."
+    },
+    "/adminLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Append-only activity log visible only to the owner."
+    },
+    "/supportThreads/{threadId}": {
+      "schema": { "$ref": "#/entities/SupportThread" },
+      "description": "Per-customer live support chat summary thread with unread counts and open/resolved status."
+    },
+    "/supportThreads/{threadId}/messages/{msgId}": {
+      "schema": { "$ref": "#/entities/SupportMessage" },
+      "description": "Immutable real-time chat messages exchanged between customer and BlueTopUp staff."
     }
   }
 }

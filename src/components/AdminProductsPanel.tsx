@@ -28,19 +28,23 @@ import {
 
 interface AdminProductsPanelProps {
   packages: CatalogPackage[];
+  packagesCustomMode?: boolean;
   effectiveGames: GameItem[];
   isProcessing: boolean;
   onSavePackage: (pkg: Omit<CatalogPackage, 'updatedAt'>) => Promise<void>;
   onDeletePackage: (packageId: string) => Promise<void>;
+  onDeleteAllPackages?: () => Promise<void>;
   onSeedDefaultPackages: () => Promise<void>;
 }
 
 export const AdminProductsPanel: React.FC<AdminProductsPanelProps> = ({
   packages,
+  packagesCustomMode = false,
   effectiveGames,
   isProcessing,
   onSavePackage,
   onDeletePackage,
+  onDeleteAllPackages,
   onSeedDefaultPackages,
 }) => {
   // Toolbar & filters
@@ -75,7 +79,13 @@ export const AdminProductsPanel: React.FC<AdminProductsPanelProps> = ({
   const [pkgIsFlashSale, setPkgIsFlashSale] = useState(false);
   const [pkgIsFeatured, setPkgIsFeatured] = useState(true);
 
-  const effectivePackages = packages.length > 0 ? packages : DEFAULT_PACKAGES;
+  const [confirmAction, setConfirmAction] = useState<
+    | { title: string; description: string; confirmLabel: string; onConfirm: () => Promise<void> }
+    | null
+  >(null);
+
+  const effectivePackages =
+    packages.length > 0 || packagesCustomMode ? packages : DEFAULT_PACKAGES;
 
   const lowStockCount = useMemo(
     () =>
@@ -246,10 +256,14 @@ export const AdminProductsPanel: React.FC<AdminProductsPanelProps> = ({
         <div className="bg-[#EEF6FE] border border-[#CFE3F9] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <p className="text-sm font-bold text-[#0B2A4A]">
-              ডিফল্ট প্যাকেজ ও পণ্য ডাটাবেসে সেভ নেই
+              {packagesCustomMode
+                ? 'সব প্যাকেজ মুছে ফেলা হয়েছে — এখন তালিকা খালি'
+                : 'ডিফল্ট প্যাকেজ ও পণ্য ডাটাবেসে সেভ নেই'}
             </p>
             <p className="text-xs text-[#526A84]">
-              ছবি, বিবরণ, স্টক ও দাম এডিট করতে ডিফল্ট পণ্যগুলো ডাটাবেসে চালু করুন অথবা নিচের ফর্ম থেকে নতুন পণ্য পাবলিশ করুন।
+              {packagesCustomMode
+                ? 'উপরের ফর্ম থেকে নিজের মতো নতুন পণ্য যোগ করুন অথবা চাইলে ডিফল্ট প্যাকেজগুলো আবার চালু করুন।'
+                : 'যেকোনো প্যাকেজ সরাসরি এডিট বা ডিলিট করতে পারবেন; চাইলে ডিফল্টগুলো এক ক্লিকে ডাটাবেসে চালু করুন।'}
             </p>
           </div>
           <button
@@ -780,13 +794,33 @@ export const AdminProductsPanel: React.FC<AdminProductsPanelProps> = ({
 
       {/* Published Products Catalog List */}
       <div className="bg-white border border-[#D9E8F7] rounded-2xl shadow-xs overflow-hidden">
-        <div className="px-4 py-3.5 border-b border-[#EEF6FE] flex items-center justify-between gap-2">
-          <h3 className="text-sm font-bold text-[#0B2A4A]">
-            সকল প্রোডাক্ট ও প্যাকেজ ({displayedPackages.length})
-          </h3>
-          <span className="text-xs text-[#526A84]">
-            ছবি, স্টক, আগের দাম ও বিবরণসহ লাইভ তালিকা
-          </span>
+        <div className="px-4 py-3.5 border-b border-[#EEF6FE] flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-[#0B2A4A]">
+              সকল প্রোডাক্ট ও প্যাকেজ ({displayedPackages.length})
+            </h3>
+            <span className="text-xs text-[#526A84]">
+              যেকোনো প্যাকেজ কাস্টমাইজ (Edit) বা ডিলিট করতে পারবেন
+            </span>
+          </div>
+          {onDeleteAllPackages && effectivePackages.length > 0 && (
+            <button
+              type="button"
+              disabled={isProcessing}
+              onClick={() =>
+                setConfirmAction({
+                  title: 'সব প্যাকেজ মুছে ফেলবেন?',
+                  description: `মোট ${effectivePackages.length}টি প্যাকেজ/প্রোডাক্ট সাইট থেকে স্থায়ীভাবে মুছে যাবে। পরে চাইলে যেকোনো সময় নতুন পণ্য যোগ করতে বা ডিফল্ট ফিরিয়ে আনতে পারবেন।`,
+                  confirmLabel: `সব (${effectivePackages.length}টি) মুছুন`,
+                  onConfirm: onDeleteAllPackages,
+                })
+              }
+              className="min-h-[36px] px-3.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              সব প্যাকেজ মুছুন ({effectivePackages.length})
+            </button>
+          )}
         </div>
 
         {displayedPackages.length === 0 ? (
@@ -909,17 +943,22 @@ export const AdminProductsPanel: React.FC<AdminProductsPanelProps> = ({
                       <Pencil className="w-3.5 h-3.5" />
                     </button>
 
-                    {packages.length > 0 && (
-                      <button
-                        type="button"
-                        disabled={isProcessing}
-                        onClick={() => onDeletePackage(pkg.id)}
-                        aria-label={`Delete ${pkg.name}`}
-                        className="min-w-[36px] min-h-[36px] rounded-lg border border-red-200 text-red-600 hover:bg-red-50 flex items-center justify-center cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      disabled={isProcessing}
+                      onClick={() =>
+                        setConfirmAction({
+                          title: 'প্যাকেজটি মুছে ফেলবেন?',
+                          description: `"${pkg.name}" (৳${pkg.price}) সাইট থেকে মুছে যাবে।`,
+                          confirmLabel: 'মুছে ফেলুন',
+                          onConfirm: () => onDeletePackage(pkg.id),
+                        })
+                      }
+                      aria-label={`Delete ${pkg.name}`}
+                      className="min-w-[36px] min-h-[36px] rounded-lg border border-red-200 text-red-600 hover:bg-red-50 flex items-center justify-center cursor-pointer disabled:opacity-60"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
               );
@@ -927,6 +966,59 @@ export const AdminProductsPanel: React.FC<AdminProductsPanelProps> = ({
           </div>
         )}
       </div>
+
+      {confirmAction && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#0B2A4A]/55 backdrop-blur-xs p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full sm:max-w-md bg-white border border-[#D9E8F7] rounded-t-3xl sm:rounded-2xl p-6 shadow-xl space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="w-10 h-10 rounded-xl bg-red-50 border border-red-200 text-red-600 flex items-center justify-center shrink-0">
+                  <Trash2 className="w-5 h-5" />
+                </span>
+                <h3 className="text-base font-extrabold text-[#0B2A4A]">
+                  {confirmAction.title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                aria-label="Close modal"
+                onClick={() => setConfirmAction(null)}
+                className="min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center text-[#526A84] hover:bg-[#EEF6FE] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs sm:text-sm text-[#526A84] leading-relaxed">
+              {confirmAction.description}
+            </p>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setConfirmAction(null)}
+                className="min-h-[42px] rounded-xl border border-[#D9E8F7] text-xs font-bold text-[#526A84] cursor-pointer"
+              >
+                বাতিল
+              </button>
+              <button
+                type="button"
+                disabled={isProcessing}
+                onClick={async () => {
+                  const fn = confirmAction.onConfirm;
+                  setConfirmAction(null);
+                  await fn();
+                }}
+                className="min-h-[42px] rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+              >
+                {confirmAction.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

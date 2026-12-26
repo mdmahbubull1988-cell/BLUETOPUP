@@ -434,7 +434,15 @@ async function verifyFirebaseUserIdToken(
       users?: Array<{ localId?: string; email?: string; emailVerified?: boolean }>;
     };
     const matched = data.users?.[0];
-    if (!matched || matched.emailVerified !== true || !matched.localId || !matched.email) {
+    const isPhoneSynthetic =
+      typeof matched?.email === 'string' &&
+      /^8801[3-9][0-9]{8}@phone\.bluetopup\.app$/i.test(matched.email.trim());
+    if (
+      !matched ||
+      !matched.localId ||
+      !matched.email ||
+      (matched.emailVerified !== true && !isPhoneSynthetic)
+    ) {
       return null;
     }
     return { uid: matched.localId, email: matched.email };
@@ -452,6 +460,9 @@ interface SpinPrizeInput {
   color: string;
 }
 
+const SPIN_POOL_SHARE = 0.7; // 70% of every play builds the shared prize pool (starts at ৳0, zero owner investment)
+const round2 = (n: number): number => Math.round(n * 100) / 100;
+
 interface SpinCycleState {
   configHash: string;
   cycleNumber: number;
@@ -460,6 +471,8 @@ interface SpinCycleState {
   spinCost: number;
   revenueInCycle: number;
   prizeCostInCycle: number;
+  poolBalance: number;
+  lockedProfit: number;
   deck: number[];
   updatedAt: number;
 }
@@ -492,14 +505,20 @@ function readSpinState(configId: SpinConfigId): SpinCycleState | null {
     ) {
       return null;
     }
+    const revenueInCycle = Math.max(0, Number(parsed.revenueInCycle ?? 0));
+    const prizeCostInCycle = Math.max(0, Number(parsed.prizeCostInCycle ?? 0));
+    const defaultPool = Math.max(0, round2(revenueInCycle * SPIN_POOL_SHARE - prizeCostInCycle));
+    const defaultProfit = Math.max(0, round2(revenueInCycle - revenueInCycle * SPIN_POOL_SHARE));
     return {
       configHash: parsed.configHash,
       cycleNumber: Math.max(1, Math.floor(parsed.cycleNumber)),
       spinsInCycle: Math.max(0, Math.floor(parsed.spinsInCycle ?? 0)),
       targetSpinsPerCycle: Math.max(10, Math.floor(parsed.targetSpinsPerCycle ?? 50)),
       spinCost: Math.max(1, Number(parsed.spinCost ?? 5)),
-      revenueInCycle: Math.max(0, Number(parsed.revenueInCycle ?? 0)),
-      prizeCostInCycle: Math.max(0, Number(parsed.prizeCostInCycle ?? 0)),
+      revenueInCycle,
+      prizeCostInCycle,
+      poolBalance: Math.max(0, round2(Number(parsed.poolBalance ?? defaultPool))),
+      lockedProfit: Math.max(0, round2(Number(parsed.lockedProfit ?? defaultProfit))),
       deck: parsed.deck.filter((n): n is number => typeof n === 'number' && Number.isInteger(n)),
       updatedAt: Number(parsed.updatedAt ?? Date.now()),
     };
@@ -1363,9 +1382,129 @@ async function startServer() {
     }
   });
 
-  const formatSpinStats = (configId: SpinConfigId) => {
-    const state = readSpinState(configId);
+  const normalizeCashOnlyPrize = (
+    raw: Partial<SpinPrizeInput>,
+    idx: number
+  ): SpinPrizeInput => {
+    const rawType =
+      raw.type === 'wallet' || raw.type === 'giveaway' || raw.type === 'empty'
+        ? raw.type
+        : 'empty';
+    const rawCash =
+      rawType === 'empty'
+        ? 0
+        : Math.min(50000, Math.max(0, Math.round(Number(raw.cashValue) || 0)));
+    // Money-only policy: convert any legacy giveaway gift item with cashValue > 0 into instant wallet cash
+    const finalType: SpinPrizeInput['type'] = rawCash > 0 ? 'wallet' : 'empty';
+    return {
+      id:
+        typeof raw.id === 'string' && raw.id.trim()
+          ? raw.id.trim().slice(0, 64)
+          : `slot_${idx + 1}`,
+      label:
+        typeof raw.label === 'string' && raw.label.trim()
+          ? raw.label.trim().slice(0, 80)
+          : rawCash > 0
+            ? `৳${rawCash} ওয়ালেট ক্যাশ`
+            : 'আবার চেষ্টা করুন',
+      type: finalType,
+      cashValue: rawCash,
+      maxWinnersPerCycle: Math.max(0, Math.floor(Number(raw.maxWinnersPerCycle) || 0)),
+      color:
+        typeof raw.color === 'string' && /^#[0-9A-Fa-f]{6}$/.test(raw.color)
+          ? raw.color
+          : '#1472D6',
+    };
+  };
+
+  // Pick a winning prize strictly capped by availablePool so owner NEVER loses money (৳0 investment).
+  const pickPoolSafeDeckSlot = (
+    deck: number[],
+    prizes: SpinPrizeInput[],
+    availablePool: number
+  ): { deckPos: number; prizeIndex: number; downgraded: boolean } => {
+    if (deck.length > 0) {
+      const safePos = deck.findIndex((prizeIdx) => {
+        const candidate = prizes[prizeIdx];
+        if (!candidate) return true;
+        return candidate.cashValue <= availablePool;
+      });
+      if (safePos >= 0) {
+        return { deckPos: safePos, prizeIndex: deck[safePos] ?? 0, downgraded: false };
+      }
+    }
+
+    // No card in the current deck fits inside availablePool -> pick the best affordable slot (preferring empty if no cash prize fits)
+    let bestEmptyIdx = -1;
+    let bestCashIdx = -1;
+    let bestCashVal = -1;
+    for (let i = 0; i < prizes.length; i++) {
+      const p = prizes[i];
+      if (!p) continue;
+      if (p.cashValue <= 0 && bestEmptyIdx === -1) {
+        bestEmptyIdx = i;
+      } else if (p.cashValue > 0 && p.cashValue <= availablePool && p.cashValue > bestCashVal) {
+        bestCashVal = p.cashValue;
+        bestCashIdx = i;
+      }
+    }
+    const chosenIdx = bestCashIdx >= 0 ? bestCashIdx : bestEmptyIdx >= 0 ? bestEmptyIdx : 0;
+    return {
+      deckPos: deck.length > 0 ? 0 : -1,
+      prizeIndex: chosenIdx,
+      downgraded: true,
+    };
+  };
+
+  const formatSpinStats = async (configId: SpinConfigId) => {
     const defaultTarget = configId === 'scratch_card' ? 40 : 50;
+    const adminState = getFirebaseAdminState();
+    if (adminState.configured && adminState.firestore) {
+      try {
+        const [snap, sharedSnap] = await Promise.all([
+          adminState.firestore.doc(`prizePools/${configId}`).get(),
+          adminState.firestore.doc('prizePools/shared').get(),
+        ]);
+        const d = snap.exists ? snap.data() || {} : {};
+        const s = sharedSnap.exists ? sharedSnap.data() || {} : {};
+        const useShared = sharedSnap.exists;
+        const revenue = Math.max(
+          0,
+          round2(Number(useShared ? s.totalRevenue ?? 0 : d.totalRevenue ?? 0))
+        );
+        const paidOut = Math.max(
+          0,
+          round2(Number(useShared ? s.totalPaidOut ?? 0 : d.totalPaidOut ?? 0))
+        );
+        const poolBalance = Math.max(
+          0,
+          round2(Number(useShared ? s.poolBalance ?? 0 : d.poolBalance ?? 0))
+        );
+        const lockedProfit = Math.max(
+          0,
+          round2(Number(useShared ? s.lockedProfit ?? 0 : d.lockedProfit ?? 0))
+        );
+        return {
+          configId,
+          cycleNumber: Math.max(1, Math.floor(Number(d.cycleNumber ?? 1))),
+          spinsInCycle: Math.max(0, Math.floor(Number(d.spinsInCycle ?? 0))),
+          targetSpinsPerCycle: Math.max(
+            10,
+            Math.floor(Number(d.targetSpinsPerCycle ?? defaultTarget))
+          ),
+          revenueInCycle: revenue,
+          prizeCostInCycle: paidOut,
+          netProfitInCycle: lockedProfit,
+          poolBalance,
+          lockedProfit,
+          autoCreditEnabled: true,
+        };
+      } catch {
+        // fall through to local state if Firestore read fails transiently
+      }
+    }
+
+    const state = readSpinState(configId);
     if (!state) {
       return {
         configId,
@@ -1375,6 +1514,9 @@ async function startServer() {
         revenueInCycle: 0,
         prizeCostInCycle: 0,
         netProfitInCycle: 0,
+        poolBalance: 0,
+        lockedProfit: 0,
+        autoCreditEnabled: false,
       };
     }
     return {
@@ -1382,27 +1524,35 @@ async function startServer() {
       cycleNumber: state.cycleNumber,
       spinsInCycle: state.spinsInCycle,
       targetSpinsPerCycle: state.targetSpinsPerCycle,
-      revenueInCycle: state.revenueInCycle,
-      prizeCostInCycle: state.prizeCostInCycle,
-      netProfitInCycle: state.revenueInCycle - state.prizeCostInCycle,
+      revenueInCycle: round2(state.revenueInCycle),
+      prizeCostInCycle: round2(state.prizeCostInCycle),
+      netProfitInCycle: round2(state.lockedProfit),
+      poolBalance: round2(state.poolBalance),
+      lockedProfit: round2(state.lockedProfit),
+      autoCreditEnabled: false,
     };
   };
 
-  app.get('/api/spin/stats', (req, res) => {
+  app.get('/api/spin/stats', async (req, res) => {
     const configId = normalizeSpinConfigId(req.query.configId);
-    const selected = formatSpinStats(configId);
+    const [selected, mainStats, mysteryStats, scratchStats] = await Promise.all([
+      formatSpinStats(configId),
+      formatSpinStats('main'),
+      formatSpinStats('mystery_box'),
+      formatSpinStats('scratch_card'),
+    ]);
     res.json({
       ok: true,
       ...selected,
       byMode: {
-        main: formatSpinStats('main'),
-        mystery_box: formatSpinStats('mystery_box'),
-        scratch_card: formatSpinStats('scratch_card'),
+        main: mainStats,
+        mystery_box: mysteryStats,
+        scratch_card: scratchStats,
       },
     });
   });
 
-  app.post('/api/spin/reset-cycle', (req, res) => {
+  app.post('/api/spin/reset-cycle', async (req, res) => {
     const authStore = readAuthStore();
     const sessionCheck = verifySessionToken(
       req.headers.authorization,
@@ -1416,9 +1566,46 @@ async function startServer() {
     const configId = normalizeSpinConfigId(body.configId);
     const storePath = getSpinStorePath(configId);
     const prev = readSpinState(configId);
-    const nextCycle = (prev?.cycleNumber ?? 0) + 1;
+    let nextCycle = (prev?.cycleNumber ?? 0) + 1;
+
+    // Reset deck & cycle counter while preserving accumulated real prizePool balance & 30% lockedProfit
+    const adminState = getFirebaseAdminState();
+    if (adminState.configured && adminState.firestore) {
+      try {
+        const poolRef = adminState.firestore.doc(`prizePools/${configId}`);
+        const snap = await poolRef.get();
+        if (snap.exists) {
+          nextCycle = Math.max(1, Math.floor(Number(snap.data()?.cycleNumber ?? 1))) + 1;
+          await poolRef.set(
+            {
+              cycleNumber: nextCycle,
+              spinsInCycle: 0,
+              deck: [],
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          );
+        }
+      } catch {
+        // non-fatal; local reset still completes
+      }
+    }
+
     if (fs.existsSync(storePath)) {
-      fs.unlinkSync(storePath);
+      const nextLocal: SpinCycleState = {
+        configHash: '',
+        cycleNumber: nextCycle,
+        spinsInCycle: 0,
+        targetSpinsPerCycle: prev?.targetSpinsPerCycle ?? (configId === 'scratch_card' ? 40 : 50),
+        spinCost: prev?.spinCost ?? 5,
+        revenueInCycle: prev?.revenueInCycle ?? 0,
+        prizeCostInCycle: prev?.prizeCostInCycle ?? 0,
+        poolBalance: prev?.poolBalance ?? 0,
+        lockedProfit: prev?.lockedProfit ?? 0,
+        deck: [],
+        updatedAt: Date.now(),
+      };
+      writeSpinState(configId, nextLocal);
     }
     res.json({ ok: true, configId, nextCycle });
   });
@@ -1453,47 +1640,352 @@ async function startServer() {
       return;
     }
 
-    const spinCost = Math.min(500, Math.max(1, Number(body.spinCost) || 5));
-    const targetSpinsPerCycle = Math.min(
+    let spinCost = Math.min(500, Math.max(1, Math.round(Number(body.spinCost) || 5)));
+    let targetSpinsPerCycle = Math.min(
       1000,
       Math.max(10, Math.floor(Number(body.targetSpinsPerCycle) || 50))
     );
+    let sanitizedPrizes: SpinPrizeInput[] = [];
+    if (Array.isArray(body.prizes) && body.prizes.length >= 2 && body.prizes.length <= 8) {
+      sanitizedPrizes = body.prizes.map((raw, idx) =>
+        normalizeCashOnlyPrize((raw || {}) as Partial<SpinPrizeInput>, idx)
+      );
+    }
 
-    if (!Array.isArray(body.prizes) || body.prizes.length < 2 || body.prizes.length > 8) {
+    const adminState = getFirebaseAdminState();
+
+    // --- FULL SERVER-AUTHORITATIVE ATOMIC MODE (70% Pool / 30% Profit / Instant Auto Wallet Credit) ---
+    if (adminState.configured && adminState.firestore) {
+      const db = adminState.firestore;
+      try {
+        // Load authoritative spinConfig from Firestore so clients can never tamper with cost or prizes
+        const cfgSnap = await db.doc(`spinConfig/${configId}`).get();
+        if (cfgSnap.exists) {
+          const cfgData = cfgSnap.data() || {};
+          if (cfgData.enabled === false) {
+            res.status(403).json({
+              ok: false,
+              error: 'এই গিভঅ্যাওয়ে গেমটি এখন বন্ধ আছে।',
+            });
+            return;
+          }
+          spinCost = Math.min(500, Math.max(1, Math.round(Number(cfgData.spinCost) || spinCost)));
+          targetSpinsPerCycle = Math.min(
+            1000,
+            Math.max(10, Math.floor(Number(cfgData.targetSpinsPerCycle) || targetSpinsPerCycle))
+          );
+          if (Array.isArray(cfgData.prizes) && cfgData.prizes.length >= 2) {
+            sanitizedPrizes = cfgData.prizes
+              .slice(0, 8)
+              .map((raw: unknown, idx: number) =>
+                normalizeCashOnlyPrize((raw || {}) as Partial<SpinPrizeInput>, idx)
+              );
+          }
+        }
+
+        if (sanitizedPrizes.length < 2) {
+          res.status(400).json({ ok: false, error: 'প্রাইজ তালিকা সঠিক নয়।' });
+          return;
+        }
+
+        const configHash = crypto
+          .createHash('sha256')
+          .update(
+            JSON.stringify({ configId, spinCost, targetSpinsPerCycle, sanitizedPrizes })
+          )
+          .digest('hex');
+
+        const spinId = `spn_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+        const feeTxId = `tx_fee_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+        const rewardTxId = `tx_win_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+
+        const userRef = db.doc(`users/${verifiedUser.uid}`);
+        const poolRef = db.doc(`prizePools/${configId}`);
+        const sharedPoolRef = db.doc('prizePools/shared');
+        const spinRef = db.doc(`spins/${spinId}`);
+
+        const txResult = await db.runTransaction(async (tx) => {
+          const userSnap = await tx.get(userRef);
+          if (!userSnap.exists) {
+            throw new Error('USER_NOT_FOUND');
+          }
+          const userData = userSnap.data() || {};
+          if (userData.isBlocked === true) {
+            throw new Error('USER_BLOCKED');
+          }
+          const currentBalance = round2(Number(userData.balance ?? 0));
+          if (currentBalance < spinCost) {
+            throw new Error('INSUFFICIENT_BALANCE');
+          }
+
+          const poolSnap = await tx.get(poolRef);
+          const sharedSnap = await tx.get(sharedPoolRef);
+          const poolData = poolSnap.exists ? poolSnap.data() || {} : {};
+          const sharedData = sharedSnap.exists ? sharedSnap.data() || {} : {};
+
+          let prevPoolBalance = Math.max(0, round2(Number(sharedSnap.exists ? sharedData.poolBalance ?? 0 : poolData.poolBalance ?? 0)));
+          let prevLockedProfit = Math.max(0, round2(Number(sharedSnap.exists ? sharedData.lockedProfit ?? 0 : poolData.lockedProfit ?? 0)));
+          let prevTotalRevenue = Math.max(0, round2(Number(sharedSnap.exists ? sharedData.totalRevenue ?? 0 : poolData.totalRevenue ?? 0)));
+          let prevTotalPaidOut = Math.max(0, round2(Number(sharedSnap.exists ? sharedData.totalPaidOut ?? 0 : poolData.totalPaidOut ?? 0)));
+          let prevTotalPlays = Math.max(0, Math.floor(Number(sharedSnap.exists ? sharedData.totalPlays ?? 0 : poolData.totalPlays ?? 0)));
+
+          // One-time migration: if shared pool doesn't exist yet, sum any existing per-game pools so no taka is lost
+          if (!sharedSnap.exists) {
+            const otherIds = (['main', 'mystery_box', 'scratch_card'] as SpinConfigId[]).filter(
+              (id) => id !== configId
+            );
+            for (const otherId of otherIds) {
+              const otherSnap = await tx.get(db.doc(`prizePools/${otherId}`));
+              if (otherSnap.exists) {
+                const od = otherSnap.data() || {};
+                prevPoolBalance = round2(prevPoolBalance + Math.max(0, Number(od.poolBalance ?? 0)));
+                prevLockedProfit = round2(prevLockedProfit + Math.max(0, Number(od.lockedProfit ?? 0)));
+                prevTotalRevenue = round2(prevTotalRevenue + Math.max(0, Number(od.totalRevenue ?? 0)));
+                prevTotalPaidOut = round2(prevTotalPaidOut + Math.max(0, Number(od.totalPaidOut ?? 0)));
+                prevTotalPlays += Math.max(0, Math.floor(Number(od.totalPlays ?? 0)));
+              }
+            }
+          }
+
+          let cycleNumber = Math.max(1, Math.floor(Number(poolData.cycleNumber ?? 1)));
+          let spinsInCycle = Math.max(0, Math.floor(Number(poolData.spinsInCycle ?? 0)));
+          let deck: number[] = Array.isArray(poolData.deck)
+            ? poolData.deck.filter((n: unknown): n is number => typeof n === 'number' && Number.isInteger(n))
+            : [];
+          const storedHash = typeof poolData.configHash === 'string' ? poolData.configHash : '';
+
+          if (storedHash !== configHash || deck.length === 0) {
+            if (poolSnap.exists && spinsInCycle > 0) {
+              cycleNumber += 1;
+            }
+            spinsInCycle = 0;
+            deck = buildProfitSafeDeck(targetSpinsPerCycle, sanitizedPrizes);
+          }
+
+          // Strict 70% Prize Pool / 30% Locked Profit split (৳0 owner investment)
+          const poolCut = round2(spinCost * SPIN_POOL_SHARE);
+          const profitCut = round2(spinCost - poolCut);
+          const availablePool = round2(prevPoolBalance + poolCut);
+
+          const picked = pickPoolSafeDeckSlot(deck, sanitizedPrizes, availablePool);
+          if (picked.deckPos >= 0 && picked.deckPos < deck.length) {
+            deck.splice(picked.deckPos, 1);
+          }
+
+          const basePrize = sanitizedPrizes[picked.prizeIndex] || sanitizedPrizes[0];
+          const prizeValue =
+            basePrize.cashValue > 0 && basePrize.cashValue <= availablePool
+              ? Math.round(basePrize.cashValue)
+              : 0;
+          const winningPrize =
+            prizeValue > 0
+              ? { ...basePrize, type: 'wallet' as const, cashValue: prizeValue }
+              : {
+                  id: basePrize.id,
+                  label:
+                    basePrize.cashValue > 0 ? 'আবার চেষ্টা করুন' : basePrize.label,
+                  type: 'empty' as const,
+                  cashValue: 0,
+                  maxWinnersPerCycle: basePrize.maxWinnersPerCycle,
+                  color: '#334155',
+                };
+
+          const nextPoolBalance = Math.max(0, round2(availablePool - prizeValue));
+          const nextLockedProfit = round2(prevLockedProfit + profitCut);
+          const nextTotalRevenue = round2(prevTotalRevenue + spinCost);
+          const nextTotalPaidOut = round2(prevTotalPaidOut + prizeValue);
+          const nextTotalPlays = prevTotalPlays + 1;
+          const nextSpinsInCycle = spinsInCycle + 1;
+          const nextBalance = Math.max(0, round2(currentBalance - spinCost + prizeValue));
+
+          const serverSig = crypto
+            .createHmac('sha256', SESSION_SECRET)
+            .update(
+              `${spinId}|${configId}|${verifiedUser.uid}|${spinCost}|${winningPrize.id}|${prizeValue}|${cycleNumber}`
+            )
+            .digest('hex');
+
+          const displayName =
+            typeof userData.displayName === 'string' && userData.displayName.trim()
+              ? userData.displayName.trim().slice(0, 80)
+              : 'Player';
+          const rewardStatus = prizeValue > 0 ? 'credited' : 'none';
+
+          tx.update(userRef, {
+            balance: nextBalance,
+            lastTxId: spinId,
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+
+          tx.set(spinRef, {
+            id: spinId,
+            configId,
+            userId: verifiedUser.uid,
+            userName: displayName,
+            cost: spinCost,
+            prizeId: winningPrize.id.slice(0, 64),
+            prizeLabel: winningPrize.label.slice(0, 80),
+            prizeType: winningPrize.type,
+            prizeValue,
+            rewardStatus,
+            cycleNumber,
+            serverSig,
+            createdAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+
+          tx.set(db.doc(`transactions/${feeTxId}`), {
+            id: feeTxId,
+            userId: verifiedUser.uid,
+            type: 'spin_fee',
+            amount: spinCost,
+            description: `গিভঅ্যাওয়ে: ${winningPrize.label}`.slice(0, 160),
+            refId: spinId,
+            createdAt: FieldValue.serverTimestamp(),
+          });
+
+          if (prizeValue > 0) {
+            tx.set(db.doc(`transactions/${rewardTxId}`), {
+              id: rewardTxId,
+              userId: verifiedUser.uid,
+              type: 'spin_reward',
+              amount: prizeValue,
+              description: `অটো পুরস্কার: ${winningPrize.label}`.slice(0, 160),
+              refId: spinId,
+              createdAt: FieldValue.serverTimestamp(),
+            });
+          }
+
+          tx.set(poolRef, {
+            id: configId,
+            configHash,
+            cycleNumber,
+            spinsInCycle: nextSpinsInCycle,
+            targetSpinsPerCycle,
+            spinCost,
+            poolBalance: nextPoolBalance,
+            lockedProfit: nextLockedProfit,
+            totalRevenue: nextTotalRevenue,
+            totalPaidOut: nextTotalPaidOut,
+            totalPlays: nextTotalPlays,
+            deck,
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+
+          tx.set(sharedPoolRef, {
+            id: 'shared',
+            poolBalance: nextPoolBalance,
+            lockedProfit: nextLockedProfit,
+            totalRevenue: nextTotalRevenue,
+            totalPaidOut: nextTotalPaidOut,
+            totalPlays: nextTotalPlays,
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+
+          return {
+            winningIndex: picked.prizeIndex,
+            winningPrize,
+            prizeValue,
+            rewardStatus,
+            cycleNumber,
+            spinsInCycle: nextSpinsInCycle,
+            nextPoolBalance,
+            nextLockedProfit,
+            nextTotalRevenue,
+            nextTotalPaidOut,
+            nextBalance,
+            serverSig,
+            displayName,
+          };
+        });
+
+        res.json({
+          ok: true,
+          serverHandled: true,
+          autoCreditEnabled: true,
+          configId,
+          spinId,
+          winningIndex: txResult.winningIndex,
+          prize: txResult.winningPrize,
+          rewardStatus: txResult.rewardStatus,
+          newBalance: txResult.nextBalance,
+          cycleNumber: txResult.cycleNumber,
+          spinsInCycle: txResult.spinsInCycle,
+          targetSpinsPerCycle,
+          revenueInCycle: txResult.nextTotalRevenue,
+          prizeCostInCycle: txResult.nextTotalPaidOut,
+          netProfitInCycle: txResult.nextLockedProfit,
+          poolBalance: txResult.nextPoolBalance,
+          lockedProfit: txResult.nextLockedProfit,
+          serverSig: txResult.serverSig,
+          spin: {
+            id: spinId,
+            configId,
+            userId: verifiedUser.uid,
+            userName: txResult.displayName,
+            cost: spinCost,
+            prizeId: txResult.winningPrize.id,
+            prizeLabel: txResult.winningPrize.label,
+            prizeType: txResult.winningPrize.type,
+            prizeValue: txResult.prizeValue,
+            rewardStatus: txResult.rewardStatus,
+            cycleNumber: txResult.cycleNumber,
+            serverSig: txResult.serverSig,
+          },
+        });
+        return;
+      } catch (err) {
+        const code = err instanceof Error ? err.message : '';
+        if (code === 'INSUFFICIENT_BALANCE') {
+          res.status(400).json({
+            ok: false,
+            error: `খেলতে আপনার ওয়ালেটে কমপক্ষে ৳${spinCost} থাকতে হবে।`,
+          });
+          return;
+        }
+        if (code === 'USER_BLOCKED') {
+          res.status(403).json({
+            ok: false,
+            error: 'আপনার অ্যাকাউন্ট ব্লক করা হয়েছে।',
+          });
+          return;
+        }
+        if (code === 'ACCOUNT_INCOMPLETE') {
+          res.status(403).json({
+            ok: false,
+            error: 'খেলতে আগে আপনার রেজিস্ট্রেশন সম্পূর্ণ করুন।',
+          });
+          return;
+        }
+        const rawCode = (err as { code?: unknown })?.code;
+        const msg = err instanceof Error ? err.message : String(err);
+        const isIamError =
+          rawCode === 7 ||
+          rawCode === 16 ||
+          /PERMISSION_DENIED|UNAUTHENTICATED|Could not load the default credentials|insufficient permissions|Missing or insufficient/i.test(
+            msg
+          );
+        if (isIamError) {
+          console.warn(
+            '[spin-draw] Server Admin SDK lacks Firestore IAM permission; falling back to local pool mode.'
+          );
+          // Fall through to local pool mode below so the game keeps working until IAM is granted.
+        } else {
+          console.error('[spin-draw] Transaction error:', err);
+          res.status(500).json({
+            ok: false,
+            error: 'গেম সম্পন্ন করা যায়নি, আবার চেষ্টা করুন।',
+          });
+          return;
+        }
+      }
+    }
+
+    // --- FALLBACK LOCAL POOL MODE (when FIREBASE_SERVICE_ACCOUNT_JSON is not yet set on server) ---
+    if (sanitizedPrizes.length < 2) {
       res.status(400).json({ ok: false, error: 'প্রাইজ তালিকা সঠিক নয়।' });
       return;
     }
-
-    const sanitizedPrizes: SpinPrizeInput[] = body.prizes.map((raw, idx) => {
-      const p = (raw || {}) as Partial<SpinPrizeInput>;
-      const pType =
-        p.type === 'wallet' || p.type === 'giveaway' || p.type === 'empty'
-          ? p.type
-          : 'empty';
-      return {
-        id:
-          typeof p.id === 'string' && p.id.trim()
-            ? p.id.trim().slice(0, 64)
-            : `slot_${idx + 1}`,
-        label:
-          typeof p.label === 'string' && p.label.trim()
-            ? p.label.trim().slice(0, 80)
-            : `Prize ${idx + 1}`,
-        type: pType,
-        cashValue:
-          pType === 'empty'
-            ? 0
-            : Math.min(50000, Math.max(0, Number(p.cashValue) || 0)),
-        maxWinnersPerCycle: Math.max(
-          0,
-          Math.floor(Number(p.maxWinnersPerCycle) || 0)
-        ),
-        color:
-          typeof p.color === 'string' && /^#[0-9A-Fa-f]{6}$/.test(p.color)
-            ? p.color
-            : '#1472D6',
-      };
-    });
 
     const configHash = crypto
       .createHash('sha256')
@@ -1511,37 +2003,48 @@ async function startServer() {
         spinsInCycle: 0,
         targetSpinsPerCycle,
         spinCost,
-        revenueInCycle: 0,
-        prizeCostInCycle: 0,
+        revenueInCycle: state?.revenueInCycle ?? 0,
+        prizeCostInCycle: state?.prizeCostInCycle ?? 0,
+        poolBalance: state?.poolBalance ?? 0,
+        lockedProfit: state?.lockedProfit ?? 0,
         deck: buildProfitSafeDeck(targetSpinsPerCycle, sanitizedPrizes),
         updatedAt: Date.now(),
       };
     }
 
-    const nextRevenue = state.revenueInCycle + spinCost;
+    const poolCut = round2(spinCost * SPIN_POOL_SHARE);
+    const profitCut = round2(spinCost - poolCut);
+    const availablePool = round2(state.poolBalance + poolCut);
 
-    // Early-cycle profit guard: pick a deck slot that keeps cumulative prizeCost <= cumulative revenue
-    let chosenDeckPos = 0;
-    const isEarlyHalf = state.spinsInCycle < Math.floor(targetSpinsPerCycle * 0.65);
-    if (isEarlyHalf) {
-      const safePos = state.deck.findIndex((prizeIdx) => {
-        const candidate = sanitizedPrizes[prizeIdx];
-        if (!candidate) return true;
-        return state!.prizeCostInCycle + candidate.cashValue <= nextRevenue;
-      });
-      if (safePos >= 0) {
-        chosenDeckPos = safePos;
-      }
+    const picked = pickPoolSafeDeckSlot(state.deck, sanitizedPrizes, availablePool);
+    if (picked.deckPos >= 0 && picked.deckPos < state.deck.length) {
+      state.deck.splice(picked.deckPos, 1);
     }
 
-    const winningIndex = state.deck.splice(chosenDeckPos, 1)[0] ?? 0;
-    const winningPrize = sanitizedPrizes[winningIndex] || sanitizedPrizes[0];
+    const basePrize = sanitizedPrizes[picked.prizeIndex] || sanitizedPrizes[0];
+    const prizeValue =
+      basePrize.cashValue > 0 && basePrize.cashValue <= availablePool
+        ? Math.round(basePrize.cashValue)
+        : 0;
+    const winningPrize =
+      prizeValue > 0
+        ? { ...basePrize, type: 'wallet' as const, cashValue: prizeValue }
+        : {
+            id: basePrize.id,
+            label: basePrize.cashValue > 0 ? 'আবার চেষ্টা করুন' : basePrize.label,
+            type: 'empty' as const,
+            cashValue: 0,
+            maxWinnersPerCycle: basePrize.maxWinnersPerCycle,
+            color: '#334155',
+          };
 
     const updatedState: SpinCycleState = {
       ...state,
       spinsInCycle: state.spinsInCycle + 1,
-      revenueInCycle: nextRevenue,
-      prizeCostInCycle: state.prizeCostInCycle + winningPrize.cashValue,
+      revenueInCycle: round2(state.revenueInCycle + spinCost),
+      prizeCostInCycle: round2(state.prizeCostInCycle + prizeValue),
+      poolBalance: Math.max(0, round2(availablePool - prizeValue)),
+      lockedProfit: round2(state.lockedProfit + profitCut),
       updatedAt: Date.now(),
     };
     writeSpinState(configId, updatedState);
@@ -1550,22 +2053,26 @@ async function startServer() {
     const serverSig = crypto
       .createHmac('sha256', SESSION_SECRET)
       .update(
-        `${spinId}|${configId}|${verifiedUser.uid}|${spinCost}|${winningPrize.id}|${winningPrize.cashValue}|${updatedState.cycleNumber}`
+        `${spinId}|${configId}|${verifiedUser.uid}|${spinCost}|${winningPrize.id}|${prizeValue}|${updatedState.cycleNumber}`
       )
       .digest('hex');
 
     res.json({
       ok: true,
+      serverHandled: false,
+      autoCreditEnabled: false,
       configId,
       spinId,
-      winningIndex,
+      winningIndex: picked.prizeIndex,
       prize: winningPrize,
       cycleNumber: updatedState.cycleNumber,
       spinsInCycle: updatedState.spinsInCycle,
       targetSpinsPerCycle: updatedState.targetSpinsPerCycle,
       revenueInCycle: updatedState.revenueInCycle,
       prizeCostInCycle: updatedState.prizeCostInCycle,
-      netProfitInCycle: updatedState.revenueInCycle - updatedState.prizeCostInCycle,
+      netProfitInCycle: updatedState.lockedProfit,
+      poolBalance: updatedState.poolBalance,
+      lockedProfit: updatedState.lockedProfit,
       serverSig,
     });
   });
@@ -2088,8 +2595,20 @@ async function startServer() {
       res.status(404).json({ ok: false, error: 'API route not found' });
     });
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
+    app.use(
+      express.static(distDir, {
+        maxAge: '1d',
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('index.html') || filePath.endsWith('sw.js')) {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          } else if (/[\\/]assets[\\/](products|aistudio)[\\/]/.test(filePath)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      })
+    );
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
@@ -2099,6 +2618,7 @@ async function startServer() {
     const adminState = getFirebaseAdminState();
     if (adminState.configured && adminState.adapter) {
       let isSweeping = false;
+      let timer: ReturnType<typeof setInterval> | null = null;
       const runSweep = async () => {
         if (isSweeping || !adminState.adapter) return;
         isSweeping = true;
@@ -2109,13 +2629,29 @@ async function startServer() {
               `[sms-sweep] checked=${stats.checked} approved=${stats.approved} needsReview=${stats.needsReview}`
             );
           }
-        } catch {
-          console.warn('[sms-sweep] status=error');
+        } catch (err) {
+          const rawCode = (err as { code?: unknown })?.code;
+          const msg = err instanceof Error ? err.message : String(err);
+          const isIamError =
+            rawCode === 7 ||
+            rawCode === 16 ||
+            /PERMISSION_DENIED|UNAUTHENTICATED|Could not load the default credentials|insufficient permissions/i.test(
+              msg
+            );
+          if (isIamError && timer) {
+            clearInterval(timer);
+            timer = null;
+            console.info(
+              '[sms-sweep] paused: server Admin SDK lacks Firestore IAM access.'
+            );
+          } else {
+            console.warn(`[sms-sweep] skipped: ${msg.slice(0, 120)}`);
+          }
         } finally {
           isSweeping = false;
         }
       };
-      const timer = setInterval(() => {
+      timer = setInterval(() => {
         void runSweep();
       }, 60_000);
       timer.unref();

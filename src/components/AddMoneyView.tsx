@@ -442,40 +442,7 @@ export const AddMoneyView: React.FC<AddMoneyViewProps> = ({
         </div>
       </div>
 
-      {!isSignedIn ? (
-        <div className="bg-white border border-[#CFE3F9] rounded-3xl overflow-hidden shadow-xs max-w-lg mx-auto">
-          <div className="bg-gradient-to-r from-[#0B2A4A] to-[#1472D6] px-6 py-4 text-white flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-              <Lock className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-base font-extrabold">ওয়ালেট ও পেমেন্ট সুবিধা লক করা আছে</h2>
-              <p className="text-[11px] text-[#CBE4FF]">অ্যাকাউন্ট রেজিস্ট্রেশনের পর আনলক হবে</p>
-            </div>
-          </div>
-          <div className="p-6 text-center space-y-4">
-            <p className="text-xs sm:text-sm text-[#526A84] leading-relaxed">
-              অ্যাড মানি, বিকাশ/নগদ/রকেট পেমেন্ট নম্বর ও উইথড্র সুবিধা ব্যবহার করতে আপনার নাম, নাম্বার, পাসওয়ার্ড ও Google দিয়ে অ্যাকাউন্ট রেজিস্ট্রেশন সম্পূর্ণ করুন।
-            </p>
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => onRequireSignIn('register')}
-                className="w-full sm:w-auto min-h-[46px] px-5 py-2.5 rounded-xl bg-[#1472D6] hover:bg-[#0E5CB5] text-white font-bold text-sm transition-colors shadow-xs cursor-pointer"
-              >
-                অ্যাকাউন্ট রেজিস্টার করুন
-              </button>
-              <button
-                type="button"
-                onClick={() => onRequireSignIn('login')}
-                className="w-full sm:w-auto min-h-[46px] px-5 py-2.5 rounded-xl border border-[#CFE3F9] bg-[#F5FAFF] hover:bg-[#EEF6FE] text-[#0B2A4A] font-bold text-sm transition-colors cursor-pointer"
-              >
-                লগ ইন করুন
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : mode === 'withdraw' ? (
+      {mode === 'withdraw' ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           <form
             onSubmit={handleWithdrawSubmit}

@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import {
+  createUserWithEmailAndPassword,
   EmailAuthProvider,
   GoogleAuthProvider,
   linkWithCredential,
@@ -8,6 +9,7 @@ import {
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updateProfile,
   type User,
 } from 'firebase/auth';
 import {
@@ -15,6 +17,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  increment,
   limit,
   onSnapshot,
   query,
@@ -46,15 +49,11 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { AccountView } from './components/AccountView';
-import { AddMoneyView } from './components/AddMoneyView';
-import { AdminAuthGate } from './components/AdminAuthGate';
-import { AdminView } from './components/AdminView';
-import {
-  AuthSheet,
-  type AuthModalMode,
-  type EmailPasswordSignInResult,
-  type GoogleSignInResult,
+import type {
+  AuthModalMode,
+  EmailPasswordSignInResult,
+  GoogleSignInResult,
+  PhoneAuthResult,
 } from './components/AuthSheet';
 import {
   AndroidAppIcon,
@@ -63,17 +62,52 @@ import {
   TelegramIcon,
   WhatsAppIcon,
 } from './components/GameArtwork';
-import { HistoryView } from './components/HistoryView';
+import { BrandEntrySplash } from './components/BrandEntrySplash';
 import { HomeView } from './components/HomeView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallBanner';
-import { SpinGiveawayView } from './components/SpinGiveawayView';
+import { SupportChatModal } from './components/SupportChatModal';
 import { SupportFab } from './components/SupportFab';
-import { TopUpView } from './components/TopUpView';
-import { TutorialView } from './components/TutorialView';
+import { consumeTopBackHandler, useBackHandler } from './utils/mobileBackHandler';
+
+const AccountView = lazy(() =>
+  import('./components/AccountView').then((m) => ({ default: m.AccountView }))
+);
+const AddMoneyView = lazy(() =>
+  import('./components/AddMoneyView').then((m) => ({ default: m.AddMoneyView }))
+);
+const AdminAuthGate = lazy(() =>
+  import('./components/AdminAuthGate').then((m) => ({ default: m.AdminAuthGate }))
+);
+const AdminView = lazy(() =>
+  import('./components/AdminView').then((m) => ({ default: m.AdminView }))
+);
+const AuthSheet = lazy(() =>
+  import('./components/AuthSheet').then((m) => ({ default: m.AuthSheet }))
+);
+const HistoryView = lazy(() =>
+  import('./components/HistoryView').then((m) => ({ default: m.HistoryView }))
+);
+const SpinGiveawayView = lazy(() =>
+  import('./components/SpinGiveawayView').then((m) => ({ default: m.SpinGiveawayView }))
+);
+const TopUpView = lazy(() =>
+  import('./components/TopUpView').then((m) => ({ default: m.TopUpView }))
+);
+const TutorialView = lazy(() =>
+  import('./components/TutorialView').then((m) => ({ default: m.TutorialView }))
+);
+
+const TabLoadingFallback: React.FC = () => (
+  <div className="py-16 flex flex-col items-center justify-center gap-2.5 text-[#526A84]">
+    <div className="w-8 h-8 rounded-full border-3 border-[#CFE3F9] border-t-[#1472D6] animate-spin" />
+    <span className="text-xs font-bold">লোড হচ্ছে...</span>
+  </div>
+);
 import { usePWAInstall } from './hooks/usePWAInstall';
 import {
   ADMIN_EMAIL,
   isAdminEmail,
+  isInitialSubAdminEmail,
   BANNERS,
   DEFAULT_GAMES,
   DEFAULT_PACKAGES,
@@ -94,13 +128,23 @@ import {
   handleFirestoreError,
   OperationType,
 } from './firebase';
+import {
+  extractPhoneFromAuthEmail,
+  getCustomerTierStatus,
+  isAuthorizedFirebaseUser,
+  isPhoneAuthEmail,
+  phoneToAuthEmail,
+} from './utils/customerTier';
 import { hashUserPassword } from './utils/passwordCrypto';
 import type {
+  AdminAuditLog,
+  AdminRole,
   AppTab,
   CatalogGame,
   CatalogPackage,
   CustomerReview,
   GameItem,
+  GiveawayVault,
   HomeBanner,
   PackageOption,
   PaymentAccount,
@@ -115,7 +159,11 @@ import type {
   SpinPrizeType,
   SpinRecord,
   StoreSettings,
+  SubAdminRecord,
+  SupportThread,
+  SupportThreadStatus,
   TopUpOrder,
+  TutorialVideo,
   UserProfile,
   WalletDeposit,
   WalletTransaction,
@@ -158,6 +206,7 @@ function stripUndefined<T extends object>(obj: T): T {
 }
 
 export default function App() {
+  const [showEntrySplash, setShowEntrySplash] = useState(true);
   const [activeTab, setActiveTab] = useState<AppTab>(getInitialTab);
   const [selectedGameId, setSelectedGameId] = useState<string>(GAMES_CATALOG[0].id);
   const [selectedPackageId, setSelectedPackageId] = useState<string | null>(null);
@@ -169,6 +218,7 @@ export default function App() {
   const [dynamicBanners, setDynamicBanners] = useState<HomeBanner[]>([]);
   const [paymentAccounts, setPaymentAccounts] = useState<PaymentAccount[]>([]);
   const [dynamicPackages, setDynamicPackages] = useState<CatalogPackage[]>([]);
+  const [tutorialVideos, setTutorialVideos] = useState<TutorialVideo[]>([]);
   const [orders, setOrders] = useState<TopUpOrder[]>([]);
   const [deposits, setDeposits] = useState<WalletDeposit[]>([]);
   const [withdrawals, setWithdrawals] = useState<WalletWithdrawal[]>([]);
@@ -181,6 +231,7 @@ export default function App() {
   const [selectedSpinMode, setSelectedSpinMode] = useState<SpinConfigId>('main');
   const [mySpins, setMySpins] = useState<SpinRecord[]>([]);
   const [recentSpinWinners, setRecentSpinWinners] = useState<SpinRecord[]>([]);
+  const [giveawayVault, setGiveawayVault] = useState<GiveawayVault | null>(null);
   const [storeSettings, setStoreSettings] = useState<StoreSettings>(
     DEFAULT_STORE_SETTINGS
   );
@@ -191,6 +242,11 @@ export default function App() {
   const [adminSmsInbox, setAdminSmsInbox] = useState<SmsInboxRecord[]>([]);
   const [adminWithdrawals, setAdminWithdrawals] = useState<WalletWithdrawal[]>([]);
   const [adminUsers, setAdminUsers] = useState<UserProfile[]>([]);
+  const [adminSubAdmins, setAdminSubAdmins] = useState<SubAdminRecord[]>([]);
+  const [adminAuditLogs, setAdminAuditLogs] = useState<AdminAuditLog[]>([]);
+  const [ownSubAdminDoc, setOwnSubAdminDoc] = useState<SubAdminRecord | null | undefined>(
+    undefined
+  );
   const [adminReviews, setAdminReviews] = useState<CustomerReview[]>([]);
   const [adminSpins, setAdminSpins] = useState<SpinRecord[]>([]);
 
@@ -205,6 +261,9 @@ export default function App() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [supportModalOpen, setSupportModalOpen] = useState(false);
+  const [supportChatOpen, setSupportChatOpen] = useState(false);
+  const [mySupportThread, setMySupportThread] = useState<SupportThread | null>(null);
+  const [adminSupportThreads, setAdminSupportThreads] = useState<SupportThread[]>([]);
   const [installModalOpen, setInstallModalOpen] = useState(false);
   const {
     isInstallable: isAppInstallable,
@@ -220,6 +279,13 @@ export default function App() {
 
   const autoRefundingIdsRef = useRef<Set<string>>(new Set());
   const loadedTagsRef = useRef<Set<string>>(new Set());
+  const tabHistoryRef = useRef<AppTab[]>([]);
+  const activeTabRef = useRef<AppTab>(activeTab);
+  const lastBackExitPromptRef = useRef<number>(0);
+  const exitAllowedRef = useRef<boolean>(false);
+  const handlingBackPopRef = useRef<boolean>(false);
+
+  activeTabRef.current = activeTab;
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -235,8 +301,14 @@ export default function App() {
   }, []);
 
   const gamesCatalog = useMemo(
-    () => mergeGamesWithPackages(GAMES_CATALOG, dynamicPackages, dynamicGames),
-    [dynamicPackages, dynamicGames]
+    () =>
+      mergeGamesWithPackages(
+        GAMES_CATALOG,
+        dynamicPackages,
+        dynamicGames,
+        Boolean(storeSettings.packagesCustomMode)
+      ),
+    [dynamicPackages, dynamicGames, storeSettings.packagesCustomMode]
   );
 
   const effectiveBanners = useMemo(
@@ -255,17 +327,11 @@ export default function App() {
   );
 
   const handleAppDownloadAction = useCallback(async () => {
-    const signed = Boolean(firebaseUser && firebaseUser.emailVerified);
-    const verified = Boolean(
-      profile?.registrationCompleted === true &&
-        profile?.phoneVerified === true &&
-        Boolean(profile?.phoneNumber)
-    );
-    if (!signed || !verified) {
+    if (!isAuthorizedFirebaseUser(firebaseUser)) {
       setRegistrationSignalOpen(false);
-      setAuthModalMode('register');
+      setAuthModalMode('login');
       setAuthSheetOpen(true);
-      showToast('অ্যাপ ডাউনলোড ও ব্যবহার করতে আগে নাম, নাম্বার, পাসওয়ার্ড ও Google দিয়ে অ্যাকাউন্ট খুলুন।');
+      showToast('অ্যাপ ডাউনলোড করতে আগে নম্বর অথবা Google দিয়ে লগ ইন করুন।');
       return;
     }
     if (isAppInstallable) {
@@ -276,18 +342,108 @@ export default function App() {
       }
     }
     setInstallModalOpen(true);
-  }, [firebaseUser, profile, isAppInstallable, triggerPwaInstall, showToast]);
+  }, [firebaseUser, isAppInstallable, triggerPwaInstall, showToast]);
 
-  // Listen to browser hashchanges so #admin stays synced
+  // Register Android Back / swipe-back handlers for all top-level app overlays
+  useBackHandler(mobileMenuOpen, () => setMobileMenuOpen(false), 45);
+  useBackHandler(authSheetOpen, () => setAuthSheetOpen(false), 55);
+  useBackHandler(
+    Boolean(receiptOrder),
+    () => setReceiptOrder(null),
+    45
+  );
+  useBackHandler(supportModalOpen, () => setSupportModalOpen(false), 45);
+  useBackHandler(installModalOpen, () => setInstallModalOpen(false), 45);
+  useBackHandler(
+    registrationSignalOpen && !authSheetOpen,
+    () => setRegistrationSignalOpen(false),
+    35
+  );
+
+  // Android mobile Back button & gesture swipe-back history guard
   useEffect(() => {
-    const onHashChange = () => {
-      if (window.location.hash === '#admin' || window.location.pathname === '/admin') {
-        setActiveTab('admin');
+    const pushGuard = () => {
+      const url = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      window.history.pushState({ __btuGuard: 'app' }, '', url);
+    };
+
+    if (!window.history.state || !window.history.state.__btuGuard) {
+      const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      window.history.replaceState({ __btuGuard: 'root' }, '', currentUrl);
+      pushGuard();
+    }
+
+    const onPopState = () => {
+      if (exitAllowedRef.current) return;
+      if (handlingBackPopRef.current) return;
+      handlingBackPopRef.current = true;
+
+      try {
+        // 1. Close topmost open modal, sheet, drawer, or inner Admin section first
+        if (consumeTopBackHandler()) {
+          pushGuard();
+          return;
+        }
+
+        // 2. Step back through visited app tabs
+        const prevTab = tabHistoryRef.current.pop();
+        if (prevTab && prevTab !== activeTabRef.current) {
+          setActiveTab(prevTab);
+          if (prevTab === 'admin') {
+            window.history.replaceState({ __btuGuard: 'app' }, '', '#admin');
+          } else if (window.location.hash === '#admin' || window.location.pathname === '/admin') {
+            window.history.replaceState({ __btuGuard: 'app' }, '', '/');
+          }
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          pushGuard();
+          return;
+        }
+
+        // 3. If not on Home (e.g. opened directly on #admin or deep link), return Home first
+        if (activeTabRef.current !== 'home') {
+          setActiveTab('home');
+          if (window.location.hash === '#admin' || window.location.pathname === '/admin') {
+            window.history.replaceState({ __btuGuard: 'app' }, '', '/');
+          }
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          pushGuard();
+          return;
+        }
+
+        // 4. On Home with nothing open: double-Back within 2.2s exits the app
+        const now = Date.now();
+        if (now - lastBackExitPromptRef.current < 2200) {
+          exitAllowedRef.current = true;
+          window.history.back();
+          return;
+        }
+
+        lastBackExitPromptRef.current = now;
+        showToast('অ্যাপ থেকে বের হতে আবার ব্যাক চাপুন');
+        pushGuard();
+      } finally {
+        window.setTimeout(() => {
+          handlingBackPopRef.current = false;
+        }, 0);
       }
     };
+
+    const onHashChange = () => {
+      if (window.location.hash === '#admin' || window.location.pathname === '/admin') {
+        if (activeTabRef.current !== 'admin') {
+          tabHistoryRef.current.push(activeTabRef.current);
+          setActiveTab('admin');
+        }
+      }
+    };
+
+    window.addEventListener('popstate', onPopState);
     window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
-  }, []);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('hashchange', onHashChange);
+    };
+  }, [showToast]);
 
   // Subscribe to Auth State, Ensure Profile, and Log Login Timestamp for Admin Visibility
   useEffect(() => {
@@ -310,46 +466,58 @@ export default function App() {
         return;
       }
 
-      if (!user.emailVerified) {
+      if (!isAuthorizedFirebaseUser(user)) {
         return;
       }
 
       const userPath = `users/${user.uid}`;
       const userRef = doc(db, 'users', user.uid);
+      const isPhoneUser = isPhoneAuthEmail(user.email);
       try {
         const snap = await getDoc(userRef);
         if (!snap.exists()) {
-          if (isAdminEmail(user.email)) {
-            const adminDisplay = (user.displayName || 'Admin').trim().slice(0, 80);
-            const adminSeedProfile: UserProfile = {
-              uid: user.uid,
-              displayName: adminDisplay || 'Admin',
-              email: (user.email || ADMIN_EMAIL).slice(0, 120),
-              phoneVerified: false,
-              registrationCompleted: false,
-              balance: 0,
-              heldBalance: 0,
-              totalOrders: 0,
-              totalSpent: 0,
-              lastTxId: 'init',
-            };
-            await setDoc(userRef, {
-              ...adminSeedProfile,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-            setProfile(adminSeedProfile);
-          } else {
-            // Do NOT auto-create customer profile on Google sign-in; require full Name + Number + Password registration
-            setProfile(null);
+          if (isPhoneUser) {
+            // Phone registration handler writes the doc with the user's chosen display name.
+            // Keep null here briefly so we don't race registration.
+            return;
           }
+          const isAdminUser = user.emailVerified && isAdminEmail(user.email);
+          const seedDisplay = (
+            user.displayName || (isAdminUser ? 'Admin' : 'Player')
+          )
+            .trim()
+            .slice(0, 80);
+          const validGooglePhoto =
+            user.photoURL && /^https?:\/\//i.test(user.photoURL) && user.photoURL.length <= 2000
+              ? user.photoURL
+              : '';
+          const seedProfile: UserProfile = {
+            uid: user.uid,
+            displayName: seedDisplay || (isAdminUser ? 'Admin' : 'Player'),
+            email: (user.email || ADMIN_EMAIL).slice(0, 120),
+            ...(validGooglePhoto ? { photoUrl: validGooglePhoto } : {}),
+            authMethod: 'google',
+            phoneVerified: false,
+            registrationCompleted: false,
+            balance: 0,
+            heldBalance: 0,
+            totalOrders: 0,
+            totalSpent: 0,
+            lastTxId: 'init',
+          };
+          await setDoc(userRef, {
+            ...seedProfile,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          setProfile(seedProfile);
         } else if (typeof snap.data().heldBalance !== 'number') {
           await updateDoc(userRef, {
             heldBalance: 0,
             updatedAt: serverTimestamp(),
           });
-        } else if (snap.data().registrationCompleted === true) {
-          // Record latest login once per browser session for fully registered users
+        } else {
+          // Record latest login once per browser session
           const loginFlagKey = `btu_login_seen_${user.uid}`;
           if (!window.sessionStorage.getItem(loginFlagKey)) {
             window.sessionStorage.setItem(loginFlagKey, '1');
@@ -362,6 +530,14 @@ export default function App() {
           }
         }
       } catch (error) {
+        const code = (error as { code?: string })?.code || '';
+        const msg = error instanceof Error ? error.message : String(error);
+        if (code === 'permission-denied' || msg.toLowerCase().includes('permission')) {
+          console.warn(
+            '[users] Publish updated firestore.rules in Firebase Console to enable full profile features.'
+          );
+          return;
+        }
         handleFirestoreError(error, OperationType.WRITE, userPath);
       }
     });
@@ -624,12 +800,159 @@ export default function App() {
   }, []);
 
   const uid = firebaseUser?.uid;
-  const emailVerified = firebaseUser?.emailVerified;
-  const isAdmin = Boolean(
+  const emailVerified = isAuthorizedFirebaseUser(firebaseUser);
+  const lowerUserEmail = (firebaseUser?.email || '').trim().toLowerCase();
+  const isOwnerAdmin = Boolean(
     firebaseUser &&
       firebaseUser.emailVerified &&
       isAdminEmail(firebaseUser.email)
   );
+  const isSubAdminUser = Boolean(
+    firebaseUser &&
+      firebaseUser.emailVerified &&
+      !isOwnerAdmin &&
+      ((ownSubAdminDoc && ownSubAdminDoc.active === true) ||
+        (isInitialSubAdminEmail(lowerUserEmail) && ownSubAdminDoc === null))
+  );
+  const isAdmin = isOwnerAdmin || isSubAdminUser;
+  const adminRole: AdminRole = isOwnerAdmin ? 'owner' : 'sub_admin';
+
+  // Read own subAdmin record (1 tiny doc read) for non-owner verified Google users
+  useEffect(() => {
+    if (
+      !authReady ||
+      !firebaseUser ||
+      !firebaseUser.emailVerified ||
+      isOwnerAdmin ||
+      !/^[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}$/.test(lowerUserEmail)
+    ) {
+      setOwnSubAdminDoc(undefined);
+      return;
+    }
+    const subRef = doc(db, 'subAdmins', lowerUserEmail);
+    const unsubOwnSub = onSnapshot(
+      subRef,
+      (snap) => {
+        if (!snap.exists()) {
+          setOwnSubAdminDoc(null);
+          return;
+        }
+        setOwnSubAdminDoc(snap.data() as SubAdminRecord);
+      },
+      () => {
+        // Non-sub-admin accounts or unpublished rules safely fall back to initial constant check
+        setOwnSubAdminDoc(isInitialSubAdminEmail(lowerUserEmail) ? null : undefined);
+      }
+    );
+    return () => unsubOwnSub();
+  }, [authReady, firebaseUser, isOwnerAdmin, lowerUserEmail]);
+
+  const effectiveAdminSubAdmins = useMemo<SubAdminRecord[]>(() => {
+    const map = new Map<string, SubAdminRecord>();
+    for (const sa of adminSubAdmins) {
+      map.set(sa.id.toLowerCase(), sa);
+    }
+    if (!map.has('mdarmans1001@gmail.com')) {
+      map.set('mdarmans1001@gmail.com', {
+        id: 'mdarmans1001@gmail.com',
+        email: 'mdarmans1001@gmail.com',
+        displayName: 'Arman (Sub-Admin)',
+        active: true,
+        role: 'sub_admin',
+        addedBy: ADMIN_EMAIL,
+      });
+    }
+    return Array.from(map.values()).sort((a, b) => a.email.localeCompare(b.email));
+  }, [adminSubAdmins]);
+
+  const writeAuditLog = useCallback(
+    async (action: string, summary: string, targetId: string) => {
+      if (!firebaseUser?.email || !isAdmin) return;
+      try {
+        const logId = makeTxId('log');
+        await setDoc(doc(db, 'adminLogs', logId), {
+          id: logId,
+          actorEmail: firebaseUser.email.trim().toLowerCase().slice(0, 120),
+          actorRole: isOwnerAdmin ? 'owner' : 'sub_admin',
+          action: action.slice(0, 64),
+          summary: summary.slice(0, 240),
+          targetId: targetId.slice(0, 128),
+          createdAt: serverTimestamp(),
+        });
+      } catch {
+        // non-fatal if new firestore.rules aren't published yet
+      }
+    },
+    [firebaseUser?.email, isAdmin, isOwnerAdmin]
+  );
+
+  // Load tutorial videos only when Tutorial or Admin tab is opened (reduces startup reads)
+  useEffect(() => {
+    if (activeTab !== 'tutorial' && !(isAdmin && activeTab === 'admin')) return;
+    const tutorialsQ = query(
+      collection(db, 'tutorials'),
+      where('sortOrder', '>=', 0),
+      limit(50)
+    );
+    const unsubTutorials = onSnapshot(
+      tutorialsQ,
+      (snap) => {
+        const items = snap.docs
+          .map((d) => d.data() as TutorialVideo)
+          .sort((a, b) => a.sortOrder - b.sortOrder);
+        setTutorialVideos(items);
+      },
+      (error) => {
+        const code = (error as { code?: string })?.code || '';
+        const msg = error instanceof Error ? error.message : String(error);
+        if (
+          code === 'permission-denied' ||
+          msg.toLowerCase().includes('permission')
+        ) {
+          setTutorialVideos([]);
+          console.warn(
+            '[tutorials] Publish updated firestore.rules in Firebase Console to enable tutorial videos.'
+          );
+          return;
+        }
+        handleFirestoreError(error, OperationType.LIST, 'tutorials');
+      }
+    );
+    return () => unsubTutorials();
+  }, [activeTab, isAdmin]);
+
+  // Subscribe to pre-funded Giveaway Prize Money Vault only when Spin or Admin tab is open
+  useEffect(() => {
+    if (!authReady || !uid || !emailVerified) {
+      setGiveawayVault(null);
+      return;
+    }
+    if (activeTab !== 'spin' && !(isAdmin && activeTab === 'admin')) return;
+    const vaultRef = doc(db, 'giveawayVault', 'shared');
+    const unsubVault = onSnapshot(
+      vaultRef,
+      (snap) => {
+        if (!snap.exists()) {
+          setGiveawayVault(null);
+          return;
+        }
+        setGiveawayVault(snap.data() as GiveawayVault);
+      },
+      (error) => {
+        const code = (error as { code?: string })?.code || '';
+        const msg = error instanceof Error ? error.message : String(error);
+        if (code === 'permission-denied' || msg.toLowerCase().includes('permission')) {
+          setGiveawayVault(null);
+          console.warn(
+            '[giveawayVault] Publish updated firestore.rules in Firebase Console to enable pre-funded instant auto-credit.'
+          );
+          return;
+        }
+        handleFirestoreError(error, OperationType.GET, 'giveawayVault/shared');
+      }
+    );
+    return () => unsubVault();
+  }, [authReady, uid, emailVerified, activeTab, isAdmin]);
 
   // Subscribe to User Profile, Orders, Deposits, Withdrawals, and Transactions
   useEffect(() => {
@@ -742,9 +1065,35 @@ export default function App() {
     };
   }, [authReady, uid, emailVerified]);
 
-  // Subscribe to Admin Queues + Full Users Directory when signed in as Admin
+  // Subscribe to signed-in customer's own single support chat summary doc (unread badge + status)
   useEffect(() => {
-    if (!authReady || !isAdmin) return;
+    if (!authReady || !uid) {
+      setMySupportThread(null);
+      return;
+    }
+    const unsub = onSnapshot(
+      doc(db, 'supportThreads', uid),
+      (snap) => {
+        if (!snap.exists()) {
+          setMySupportThread(null);
+          return;
+        }
+        setMySupportThread({
+          id: snap.id,
+          ...(snap.data() as Omit<SupportThread, 'id'>),
+        });
+      },
+      () => {
+        // graceful fallback before updated firestore.rules publish
+        setMySupportThread(null);
+      }
+    );
+    return () => unsub();
+  }, [authReady, uid]);
+
+  // Subscribe to Admin Queues when inside the Admin Portal (Owner gets full access; Sub-Admin gets operational queues only)
+  useEffect(() => {
+    if (!authReady || !isAdmin || activeTab !== 'admin') return;
 
     const unsubAdminOrders = onSnapshot(
       query(collection(db, 'orders'), limit(100)),
@@ -769,36 +1118,6 @@ export default function App() {
       },
       (error) => {
         handleFirestoreError(error, OperationType.LIST, 'deposits');
-      }
-    );
-
-    const unsubAdminWithdrawals = onSnapshot(
-      query(collection(db, 'withdrawals'), limit(100)),
-      (snap) => {
-        const list = snap.docs
-          .map((d) => d.data() as WalletWithdrawal)
-          .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
-        setAdminWithdrawals(list);
-      },
-      (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'withdrawals');
-      }
-    );
-
-    const unsubAdminUsers = onSnapshot(
-      query(collection(db, 'users'), limit(100)),
-      (snap) => {
-        const list = snap.docs
-          .map((d) => d.data() as UserProfile)
-          .sort(
-            (a, b) =>
-              (toMillis(b.updatedAt) || toMillis(b.createdAt)) -
-              (toMillis(a.updatedAt) || toMillis(a.createdAt))
-          );
-        setAdminUsers(list);
-      },
-      (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'users');
       }
     );
 
@@ -828,25 +1147,111 @@ export default function App() {
       }
     );
 
-    const unsubAdminSmsInbox = onSnapshot(
-      query(collection(db, 'smsInbox'), limit(100)),
+    const unsubSupportThreads = onSnapshot(
+      query(collection(db, 'supportThreads'), limit(100)),
       (snap) => {
         const list = snap.docs
           .map((d) => ({
             id: d.id,
-            ...(d.data() as Omit<SmsInboxRecord, 'id'>),
+            ...(d.data() as Omit<SupportThread, 'id'>),
           }))
           .sort(
             (a, b) =>
-              (Number(b.receivedAtMs || 0) || toMillis(b.createdAt)) -
-              (Number(a.receivedAtMs || 0) || toMillis(a.createdAt))
+              (toMillis(b.lastMessageAt) || toMillis(b.updatedAt)) -
+              (toMillis(a.lastMessageAt) || toMillis(a.updatedAt))
           );
-        setAdminSmsInbox(list);
+        setAdminSupportThreads(list);
       },
-      (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'smsInbox');
+      () => {
+        // graceful fallback before updated firestore.rules publish
+        setAdminSupportThreads([]);
       }
     );
+
+    let unsubAdminWithdrawals = () => {};
+    let unsubAdminUsers = () => {};
+    let unsubAdminSmsInbox = () => {};
+    let unsubSubAdmins = () => {};
+    let unsubAuditLogs = () => {};
+
+    if (isOwnerAdmin) {
+      unsubAdminWithdrawals = onSnapshot(
+        query(collection(db, 'withdrawals'), limit(100)),
+        (snap) => {
+          const list = snap.docs
+            .map((d) => d.data() as WalletWithdrawal)
+            .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+          setAdminWithdrawals(list);
+        },
+        (error) => {
+          handleFirestoreError(error, OperationType.LIST, 'withdrawals');
+        }
+      );
+
+      unsubAdminUsers = onSnapshot(
+        query(collection(db, 'users'), limit(100)),
+        (snap) => {
+          const list = snap.docs
+            .map((d) => d.data() as UserProfile)
+            .sort(
+              (a, b) =>
+                (toMillis(b.updatedAt) || toMillis(b.createdAt)) -
+                (toMillis(a.updatedAt) || toMillis(a.createdAt))
+            );
+          setAdminUsers(list);
+        },
+        (error) => {
+          handleFirestoreError(error, OperationType.LIST, 'users');
+        }
+      );
+
+      unsubAdminSmsInbox = onSnapshot(
+        query(collection(db, 'smsInbox'), limit(100)),
+        (snap) => {
+          const list = snap.docs
+            .map((d) => ({
+              id: d.id,
+              ...(d.data() as Omit<SmsInboxRecord, 'id'>),
+            }))
+            .sort(
+              (a, b) =>
+                (Number(b.receivedAtMs || 0) || toMillis(b.createdAt)) -
+                (Number(a.receivedAtMs || 0) || toMillis(a.createdAt))
+            );
+          setAdminSmsInbox(list);
+        },
+        (error) => {
+          handleFirestoreError(error, OperationType.LIST, 'smsInbox');
+        }
+      );
+
+      unsubSubAdmins = onSnapshot(
+        query(collection(db, 'subAdmins'), limit(50)),
+        (snap) => {
+          setAdminSubAdmins(snap.docs.map((d) => d.data() as SubAdminRecord));
+        },
+        () => {
+          // graceful fallback before new firestore.rules publish
+        }
+      );
+
+      unsubAuditLogs = onSnapshot(
+        query(collection(db, 'adminLogs'), limit(100)),
+        (snap) => {
+          const list = snap.docs
+            .map((d) => d.data() as AdminAuditLog)
+            .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+          setAdminAuditLogs(list);
+        },
+        () => {
+          // graceful fallback before new firestore.rules publish
+        }
+      );
+    } else {
+      setAdminWithdrawals([]);
+      setAdminUsers([]);
+      setAdminSmsInbox([]);
+    }
 
     return () => {
       unsubAdminOrders();
@@ -856,8 +1261,11 @@ export default function App() {
       unsubAdminUsers();
       unsubAdminReviews();
       unsubAdminSpins();
+      unsubSubAdmins();
+      unsubAuditLogs();
+      unsubSupportThreads();
     };
-  }, [authReady, isAdmin]);
+  }, [authReady, isAdmin, isOwnerAdmin, activeTab]);
 
   // Auto-seed any missing spinConfig docs once when Admin opens the app so all 3 giveaway games work immediately
   useEffect(() => {
@@ -967,37 +1375,18 @@ export default function App() {
   }, [uid, profile, orders, isSubmitting, handleCancelOrder]);
 
   const handleGoogleSignIn = async (
-    mode: AuthModalMode = 'login'
+    _mode: AuthModalMode = 'login'
   ): Promise<GoogleSignInResult> => {
     setAuthError(null);
     setAuthLoading(true);
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       const signedUser = cred.user;
-      const snap = await getDoc(doc(db, 'users', signedUser.uid));
-      const data = snap.exists() ? (snap.data() as Partial<UserProfile>) : null;
-      const alreadyRegistered = Boolean(
-        data &&
-          data.registrationCompleted === true &&
-          data.phoneVerified === true &&
-          Boolean(data.phoneNumber)
-      );
-
-      if (alreadyRegistered) {
-        setAuthSheetOpen(false);
-        setRegistrationSignalOpen(false);
-        setAuthError(null);
-        showToast('সফলভাবে লগ ইন সম্পন্ন হয়েছে!');
-        return { ok: true, alreadyRegistered: true, user: signedUser };
-      }
-
-      if (mode === 'login') {
-        setAuthError(null);
-        showToast('এই Google অ্যাকাউন্টটি রেজিস্টার করা নেই — নাম, নাম্বার ও পাসওয়ার্ড দিয়ে রেজিস্টার করুন।');
-      } else {
-        setAuthError(null);
-      }
-      return { ok: true, alreadyRegistered: false, user: signedUser };
+      setAuthSheetOpen(false);
+      setRegistrationSignalOpen(false);
+      setAuthError(null);
+      showToast('স্বাগতম! আপনার Google অ্যাকাউন্টে সফলভাবে লগ ইন হয়েছে।');
+      return { ok: true, alreadyRegistered: true, user: signedUser };
     } catch (error) {
       const code =
         typeof error === 'object' && error !== null && 'code' in error
@@ -1031,6 +1420,8 @@ export default function App() {
       const cred = await signInWithPopup(auth, adminProvider);
       if (isAdminEmail(cred.user.email)) {
         showToast('অ্যাডমিন Google অ্যাকাউন্ট যাচাই সম্পন্ন হয়েছে!');
+      } else if (isInitialSubAdminEmail(cred.user.email)) {
+        showToast('সাব-অ্যাডমিন Google অ্যাকাউন্ট যাচাই সম্পন্ন হয়েছে!');
       } else {
         showToast('এই অ্যাকাউন্টটি অ্যাডমিন নয় — অনুমোদিত অ্যাডমিন Google অ্যাকাউন্ট দিন।');
       }
@@ -1062,18 +1453,11 @@ export default function App() {
     setAuthLoading(true);
     try {
       const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
-      const signedUser = cred.user;
-      const snap = await getDoc(doc(db, 'users', signedUser.uid));
-      const data = snap.exists() ? (snap.data() as Partial<UserProfile>) : null;
-      const completed = Boolean(
-        data &&
-          data.registrationCompleted === true &&
-          data.phoneVerified === true &&
-          Boolean(data.phoneNumber)
-      );
-
-      if (!completed) {
-        return { ok: false, needsRegistration: true };
+      if (!isAuthorizedFirebaseUser(cred.user)) {
+        return {
+          ok: false,
+          error: 'এই ইমেইলটি ভেরিফাই করা নেই। উপরের "Google দিয়ে ১ ক্লিকে প্রবেশ করুন" বাটন ব্যবহার করুন।',
+        };
       }
 
       setAuthSheetOpen(false);
@@ -1089,7 +1473,7 @@ export default function App() {
       let msg: string;
       if (code === 'auth/operation-not-allowed') {
         msg =
-          'Firebase Console → Authentication → Sign-in method থেকে Email/Password চালু করুন অথবা নিচের Google বাটন দিয়ে লগ ইন করুন।';
+          'Firebase Console → Authentication → Sign-in method থেকে Email/Password চালু করুন অথবা উপরের Google বাটন দিয়ে লগ ইন করুন।';
       } else if (
         code === 'auth/invalid-credential' ||
         code === 'auth/wrong-password' ||
@@ -1103,6 +1487,151 @@ export default function App() {
       } else {
         msg =
           error instanceof Error ? error.message : 'ইমেইল ও পাসওয়ার্ড দিয়ে লগ ইন করা যায়নি।';
+      }
+      setAuthError(msg);
+      return { ok: false, error: msg };
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handlePhonePasswordRegister = async (
+    displayName: string,
+    normalizedPhone: string,
+    password: string
+  ): Promise<PhoneAuthResult> => {
+    const authEmail = phoneToAuthEmail(normalizedPhone);
+    if (!authEmail) {
+      return { ok: false, error: 'সঠিক ১১ ডিজিটের মোবাইল নম্বর দিন (যেমন: 01712345678)।' };
+    }
+    const cleanName = displayName.trim().slice(0, 80);
+    if (cleanName.length < 2) {
+      return { ok: false, error: 'অনুগ্রহ করে আপনার নাম লিখুন (কমপক্ষে ২ অক্ষর)।' };
+    }
+    setAuthError(null);
+    setAuthLoading(true);
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, authEmail, password);
+      try {
+        await updateProfile(cred.user, { displayName: cleanName });
+      } catch {
+        // non-fatal
+      }
+
+      const newProfile: UserProfile = {
+        uid: cred.user.uid,
+        displayName: cleanName,
+        email: authEmail,
+        authMethod: 'phone',
+        phoneNumber: normalizedPhone,
+        phoneVerified: false,
+        registrationCompleted: true,
+        balance: 0,
+        heldBalance: 0,
+        totalOrders: 0,
+        totalSpent: 0,
+        lastTxId: 'init',
+      };
+
+      await setDoc(doc(db, 'users', cred.user.uid), {
+        ...newProfile,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      setProfile(newProfile);
+      setAuthSheetOpen(false);
+      setRegistrationSignalOpen(false);
+      setAuthError(null);
+      showToast('অভিনন্দন! আপনার নতুন অ্যাকাউন্ট তৈরি হয়েছে।');
+      return { ok: true };
+    } catch (error) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code)
+          : '';
+      let msg: string;
+      if (code === 'auth/email-already-in-use') {
+        msg = 'এই মোবাইল নম্বর দিয়ে আগেই অ্যাকাউন্ট খোলা আছে। অনুগ্রহ করে "লগ ইন" ট্যাবে যান।';
+      } else if (code === 'auth/operation-not-allowed') {
+        msg =
+          'নম্বর ও পাসওয়ার্ড লগইন চালু করতে Firebase Console → Authentication → Sign-in method থেকে "Email/Password" Enable করুন। এখনই ব্যবহার করতে উপরের Google বাটন চাপুন।';
+      } else if (code === 'auth/weak-password') {
+        msg = 'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।';
+      } else if (code === 'permission-denied') {
+        msg = 'সর্বশেষ firestore.rules এখনো Firebase Console-এ পাবলিশ করা হয়নি।';
+      } else {
+        msg =
+          error instanceof Error ? error.message : 'অ্যাকাউন্ট তৈরি করা যায়নি। আবার চেষ্টা করুন।';
+      }
+      setAuthError(msg);
+      return { ok: false, error: msg };
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handlePhonePasswordSignIn = async (
+    normalizedPhone: string,
+    password: string
+  ): Promise<PhoneAuthResult> => {
+    const authEmail = phoneToAuthEmail(normalizedPhone);
+    if (!authEmail) {
+      return { ok: false, error: 'সঠিক ১১ ডিজিটের মোবাইল নম্বর দিন (যেমন: 01712345678)।' };
+    }
+    setAuthError(null);
+    setAuthLoading(true);
+    try {
+      const cred = await signInWithEmailAndPassword(auth, authEmail, password);
+      const userRef = doc(db, 'users', cred.user.uid);
+      const snap = await getDoc(userRef);
+      if (!snap.exists()) {
+        const phoneFromEmail = extractPhoneFromAuthEmail(cred.user.email) || normalizedPhone;
+        const seedProfile: UserProfile = {
+          uid: cred.user.uid,
+          displayName: (cred.user.displayName || 'Player').slice(0, 80),
+          email: authEmail,
+          authMethod: 'phone',
+          phoneNumber: phoneFromEmail,
+          phoneVerified: false,
+          registrationCompleted: true,
+          balance: 0,
+          heldBalance: 0,
+          totalOrders: 0,
+          totalSpent: 0,
+          lastTxId: 'init',
+        };
+        await setDoc(userRef, {
+          ...seedProfile,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        setProfile(seedProfile);
+      }
+      setAuthSheetOpen(false);
+      setRegistrationSignalOpen(false);
+      setAuthError(null);
+      showToast('স্বাগতম! মোবাইল নম্বর দিয়ে সফলভাবে লগ ইন হয়েছে।');
+      return { ok: true };
+    } catch (error) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code)
+          : '';
+      let msg: string;
+      if (code === 'auth/operation-not-allowed') {
+        msg =
+          'নম্বর ও পাসওয়ার্ড লগইন চালু করতে Firebase Console → Authentication → Sign-in method থেকে "Email/Password" Enable করুন। এখনই প্রবেশ করতে উপরের Google বাটন চাপুন।';
+      } else if (
+        code === 'auth/invalid-credential' ||
+        code === 'auth/wrong-password' ||
+        code === 'auth/user-not-found'
+      ) {
+        msg = 'মোবাইল নম্বর বা পাসওয়ার্ড সঠিক নয়। নতুন হলে "নতুন অ্যাকাউন্ট" ট্যাবে যান।';
+      } else if (code === 'auth/too-many-requests') {
+        msg = 'অতিরিক্ত ভুল চেষ্টার কারণে সাময়িকভাবে ব্লক করা হয়েছে। কিছুক্ষণ পর চেষ্টা করুন।';
+      } else {
+        msg =
+          error instanceof Error ? error.message : 'লগ ইন করা যায়নি। আবার চেষ্টা করুন।';
       }
       setAuthError(msg);
       return { ok: false, error: msg };
@@ -1236,42 +1765,94 @@ export default function App() {
     setMobileMenuOpen(false);
     setAuthSheetOpen(false);
     setAuthError(null);
+    tabHistoryRef.current = [];
     setActiveTab('home');
     if (window.location.hash === '#admin' || window.location.pathname === '/admin') {
-      window.history.replaceState(null, '', '/');
+      window.history.replaceState({ __btuGuard: 'app' }, '', '/');
     }
     showToast('নিরাপদে লগ আউট সম্পন্ন হয়েছে।');
   };
 
   const handleUpdateDisplayName = async (name: string) => {
     if (!uid) return;
+    const cleanName = name.trim().slice(0, 80);
+    if (!cleanName) return;
     const path = `users/${uid}`;
     try {
       await updateDoc(doc(db, 'users', uid), {
-        displayName: name.slice(0, 80),
+        displayName: cleanName,
         updatedAt: serverTimestamp(),
       });
-      showToast('প্রোফাইল নাম আপডেট হয়েছে।');
+      if (auth.currentUser) {
+        try {
+          await updateProfile(auth.currentUser, { displayName: cleanName });
+        } catch {
+          // non-fatal
+        }
+      }
+      showToast('প্রোফাইল নাম আপডেট হয়েছে!');
     } catch (error) {
+      const code = (error as { code?: string })?.code || '';
+      if (code === 'permission-denied') {
+        showToast('নাম সেভ করতে সর্বশেষ firestore.rules Firebase Console-এ পাবলিশ করুন।');
+        return;
+      }
       handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+  };
+
+  const handleUpdateProfilePhoto = async (photoUrl: string) => {
+    if (!uid) return;
+    const path = `users/${uid}`;
+    try {
+      await updateDoc(doc(db, 'users', uid), {
+        photoUrl: photoUrl.slice(0, 85000),
+        updatedAt: serverTimestamp(),
+      });
+      showToast(
+        photoUrl ? 'প্রোফাইল ছবি সফলভাবে সেভ হয়েছে!' : 'প্রোফাইল ছবি সরানো হয়েছে।'
+      );
+    } catch (error) {
+      const code = (error as { code?: string })?.code || '';
+      if (code === 'permission-denied') {
+        showToast('ছবি সেভ করতে সর্বশেষ firestore.rules Firebase Console-এ পাবলিশ করুন।');
+        return;
+      }
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+  };
+
+  const recordTabBeforeChange = (nextTab: AppTab) => {
+    const current = activeTabRef.current;
+    if (current === nextTab) return;
+    if (nextTab === 'home') {
+      tabHistoryRef.current = [];
+      return;
+    }
+    const stack = tabHistoryRef.current;
+    if (stack[stack.length - 1] !== current) {
+      stack.push(current);
+      if (stack.length > 20) stack.shift();
     }
   };
 
   const handleSelectGame = (game: GameItem, packageId?: string) => {
     setSelectedGameId(game.id);
     setSelectedPackageId(packageId || null);
+    recordTabBeforeChange('topup');
     setActiveTab('topup');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleNavigate = (tab: AppTab) => {
+    recordTabBeforeChange(tab);
     setActiveTab(tab);
     if (tab === 'admin') {
       if (window.location.hash !== '#admin') {
-        window.history.replaceState(null, '', '#admin');
+        window.history.replaceState({ __btuGuard: 'app' }, '', '#admin');
       }
     } else if (window.location.hash === '#admin' || window.location.pathname === '/admin') {
-      window.history.replaceState(null, '', '/');
+      window.history.replaceState({ __btuGuard: 'app' }, '', '/');
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -1283,15 +1864,10 @@ export default function App() {
     amount: number;
     trxId: string;
   }): Promise<{ ok: boolean; error?: string }> => {
-    const registrationOk = Boolean(
-      profile?.registrationCompleted === true &&
-        profile?.phoneVerified === true &&
-        Boolean(profile?.phoneNumber)
-    );
-    if (!uid || !profile || !registrationOk) {
-      setAuthModalMode('register');
+    if (!uid || !profile || !isAuthorizedFirebaseUser(firebaseUser)) {
+      setAuthModalMode('login');
       setAuthSheetOpen(true);
-      showToast('ডিপোজিট করতে আগে নাম, নাম্বার, পাসওয়ার্ড ও Google দিয়ে রেজিস্টার করুন।');
+      showToast('ডিপোজিট করতে নম্বর অথবা Google দিয়ে লগ ইন করুন।');
       return { ok: false };
     }
 
@@ -1366,6 +1942,17 @@ export default function App() {
       }
       return { ok: true };
     } catch (error) {
+      const code = (error as { code?: string })?.code || '';
+      const msg = error instanceof Error ? error.message : String(error);
+      if (code === 'permission-denied' || msg.toLowerCase().includes('permission')) {
+        showToast(
+          'ডিপোজিট রিকোয়েস্ট আটকে গেছে: Firebase Console-এ আপডেট করা firestore.rules পাবলিশ করুন।'
+        );
+        return {
+          ok: false,
+          error: 'ডিপোজিট চালু করতে অ্যাডমিনকে নতুন firestore.rules পাবলিশ করতে হবে।',
+        };
+      }
       handleFirestoreError(error, OperationType.WRITE, `deposits/${depositId}`);
     } finally {
       setIsSubmitting(false);
@@ -1379,15 +1966,10 @@ export default function App() {
     playerUid: string;
     verifiedIgn: string;
   }): Promise<boolean> => {
-    const registrationOk = Boolean(
-      profile?.registrationCompleted === true &&
-        profile?.phoneVerified === true &&
-        Boolean(profile?.phoneNumber)
-    );
-    if (!uid || !profile || !registrationOk) {
-      setAuthModalMode('register');
+    if (!uid || !profile || !isAuthorizedFirebaseUser(firebaseUser)) {
+      setAuthModalMode('login');
       setAuthSheetOpen(true);
-      showToast('অর্ডার করতে আগে নাম, নাম্বার, পাসওয়ার্ড ও Google দিয়ে রেজিস্টার করুন।');
+      showToast('অর্ডার করতে নম্বর অথবা Google দিয়ে লগ ইন করুন।');
       return false;
     }
 
@@ -1512,6 +2094,14 @@ export default function App() {
       showToast('অর্ডার জমা হয়েছে! অ্যাডমিন ডেলিভারি কনফার্ম করলে টাকা চার্জ হবে।');
       return true;
     } catch (error) {
+      const code = (error as { code?: string })?.code || '';
+      const msg = error instanceof Error ? error.message : String(error);
+      if (code === 'permission-denied' || msg.toLowerCase().includes('permission')) {
+        showToast(
+          'অর্ডার আটকে গেছে: Firebase Console-এ আপডেট করা firestore.rules পাবলিশ করুন।'
+        );
+        return false;
+      }
       handleFirestoreError(error, OperationType.WRITE, `orders/${orderId}`);
     } finally {
       setIsSubmitting(false);
@@ -1524,15 +2114,10 @@ export default function App() {
     accountNumber: string;
     amount: number;
   }): Promise<boolean> => {
-    const registrationOk = Boolean(
-      profile?.registrationCompleted === true &&
-        profile?.phoneVerified === true &&
-        Boolean(profile?.phoneNumber)
-    );
-    if (!uid || !profile || !registrationOk) {
-      setAuthModalMode('register');
+    if (!uid || !profile || !isAuthorizedFirebaseUser(firebaseUser)) {
+      setAuthModalMode('login');
       setAuthSheetOpen(true);
-      showToast('উইথড্র করতে আগে নাম, নাম্বার, পাসওয়ার্ড ও Google দিয়ে রেজিস্টার করুন।');
+      showToast('উইথড্র করতে নম্বর অথবা Google দিয়ে লগ ইন করুন।');
       return false;
     }
 
@@ -1602,6 +2187,14 @@ export default function App() {
       showToast(`৳${cleanAmount} উইথড্র রিকোয়েস্ট জমা হয়েছে (পাবেন ৳${netAmount})।`);
       return true;
     } catch (error) {
+      const code = (error as { code?: string })?.code || '';
+      const msg = error instanceof Error ? error.message : String(error);
+      if (code === 'permission-denied' || msg.toLowerCase().includes('permission')) {
+        showToast(
+          'উইথড্র আটকে গেছে: Firebase Console-এ আপডেট করা firestore.rules পাবলিশ করুন।'
+        );
+        return false;
+      }
       handleFirestoreError(error, OperationType.WRITE, `withdrawals/${withdrawId}`);
     } finally {
       setIsSubmitting(false);
@@ -1646,7 +2239,7 @@ export default function App() {
   const handleAdminSaveSettings = async (
     next: Omit<StoreSettings, 'id' | 'updatedAt'>
   ) => {
-    if (!isAdmin) return;
+    if (!isOwnerAdmin) return;
     try {
       const cleanNext = stripUndefined(next);
       await setDoc(doc(db, 'settings', 'storeConfig'), {
@@ -1665,10 +2258,6 @@ export default function App() {
     setIsSubmitting(true);
     try {
       const userRef = doc(db, 'users', order.userId);
-      const userSnap = await getDoc(userRef);
-      if (!userSnap.exists()) return;
-      const targetUser = userSnap.data() as UserProfile;
-
       const txId = makeTxId('tx');
       const batch = writeBatch(db);
       batch.update(doc(db, 'orders', order.id), {
@@ -1680,9 +2269,9 @@ export default function App() {
         status: 'completed',
       });
       batch.update(userRef, {
-        heldBalance: Math.max(0, (targetUser.heldBalance ?? 0) - order.price),
-        totalOrders: targetUser.totalOrders + 1,
-        totalSpent: targetUser.totalSpent + order.price,
+        heldBalance: increment(-order.price),
+        totalOrders: increment(1),
+        totalSpent: increment(order.price),
         lastTxId: order.id,
         updatedAt: serverTimestamp(),
       });
@@ -1699,6 +2288,11 @@ export default function App() {
         createdAt: serverTimestamp(),
       });
       await batch.commit();
+      void writeAuditLog(
+        'order_completed',
+        `অর্ডার সম্পন্ন: ${order.packageName} (৳${order.price}) — UID: ${order.playerUid}`,
+        order.id
+      );
       showToast(`অর্ডার সম্পন্ন হয়েছে! ৳${order.price} চার্জ করা হয়েছে।`);
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `orders/${order.id}`);
@@ -1712,10 +2306,6 @@ export default function App() {
     setIsSubmitting(true);
     try {
       const userRef = doc(db, 'users', order.userId);
-      const userSnap = await getDoc(userRef);
-      if (!userSnap.exists()) return;
-      const targetUser = userSnap.data() as UserProfile;
-
       const txId = makeTxId('tx');
       const batch = writeBatch(db);
       batch.update(doc(db, 'orders', order.id), {
@@ -1727,8 +2317,8 @@ export default function App() {
         status: 'cancelled',
       });
       batch.update(userRef, {
-        balance: targetUser.balance + order.price,
-        heldBalance: Math.max(0, (targetUser.heldBalance ?? 0) - order.price),
+        balance: increment(order.price),
+        heldBalance: increment(-order.price),
         lastTxId: order.id,
         updatedAt: serverTimestamp(),
       });
@@ -1742,6 +2332,11 @@ export default function App() {
         createdAt: serverTimestamp(),
       });
       await batch.commit();
+      void writeAuditLog(
+        'order_refunded',
+        `অর্ডার বাতিল/রিফান্ড: ${order.packageName} (৳${order.price}) — ${reason}`,
+        order.id
+      );
       showToast(
         `অর্ডার বাতিল করে ৳${order.price} কাস্টমারের ওয়ালেটে ফেরত দেওয়া হয়েছে।`
       );
@@ -1761,21 +2356,22 @@ export default function App() {
     setIsSubmitting(true);
     try {
       const userRef = doc(db, 'users', deposit.userId);
-      const userSnap = await getDoc(userRef);
-      if (!userSnap.exists()) return false;
-      const targetUser = userSnap.data() as UserProfile;
-
-      const isSmsAuto = Boolean(approve && options?.viaSmsAuto);
+      const isSmsAuto = Boolean(isOwnerAdmin && approve && options?.viaSmsAuto);
+      const approverLabel = isSmsAuto
+        ? 'auto-sms-paste'
+        : isOwnerAdmin
+          ? 'admin'
+          : `sub:${firebaseUser?.email?.trim().toLowerCase() || 'admin'}`.slice(0, 40);
       const batch = writeBatch(db);
       batch.update(doc(db, 'deposits', deposit.id), {
         status: approve ? 'approved' : 'rejected',
-        approvedBy: isSmsAuto ? 'auto-sms-paste' : 'admin',
+        approvedBy: approverLabel,
         approvedAt: serverTimestamp(),
       });
       if (approve) {
         const txId = makeTxId('tx');
         batch.update(userRef, {
-          balance: targetUser.balance + deposit.amount,
+          balance: increment(deposit.amount),
           lastTxId: deposit.id,
           updatedAt: serverTimestamp(),
         });
@@ -1793,6 +2389,11 @@ export default function App() {
         });
       }
       await batch.commit();
+      void writeAuditLog(
+        approve ? 'deposit_approved' : 'deposit_rejected',
+        `ডিপোজিট ${approve ? 'অনুমোদিত' : 'বাতিল'}: ${deposit.method} ৳${deposit.amount} (TrxID: ${deposit.trxId})`,
+        deposit.id
+      );
       showToast(
         isSmsAuto
           ? `অটো SMS ম্যাচ! ${deposit.userName || 'Customer'}-এর ওয়ালেটে ৳${deposit.amount} যোগ হয়েছে।`
@@ -1813,7 +2414,7 @@ export default function App() {
     withdrawal: WalletWithdrawal,
     approve: boolean
   ) => {
-    if (!isAdmin || withdrawal.status !== 'pending') return;
+    if (!isOwnerAdmin || withdrawal.status !== 'pending') return;
     setIsSubmitting(true);
     try {
       const userRef = doc(db, 'users', withdrawal.userId);
@@ -1869,8 +2470,8 @@ export default function App() {
     setIsSubmitting(true);
     try {
       const cleanPkg = stripUndefined(pkg);
-      if (dynamicPackages.length === 0) {
-        const batch = writeBatch(db);
+      const batch = writeBatch(db);
+      if (dynamicPackages.length === 0 && !storeSettings.packagesCustomMode) {
         for (const def of DEFAULT_PACKAGES) {
           const itemToWrite = def.id === cleanPkg.id ? cleanPkg : stripUndefined(def);
           batch.set(doc(db, 'packages', itemToWrite.id), {
@@ -1884,36 +2485,147 @@ export default function App() {
             updatedAt: serverTimestamp(),
           });
         }
-        await batch.commit();
       } else {
-        await setDoc(doc(db, 'packages', cleanPkg.id), {
+        batch.set(doc(db, 'packages', cleanPkg.id), {
           ...cleanPkg,
           updatedAt: serverTimestamp(),
         });
       }
+      if (isOwnerAdmin) {
+        batch.set(
+          doc(db, 'settings', 'storeConfig'),
+          {
+            ...stripUndefined({
+              ...storeSettings,
+              id: 'storeConfig' as const,
+              packagesCustomMode: true,
+            }),
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+      }
+      await batch.commit();
+      void writeAuditLog(
+        'package_saved',
+        `প্যাকেজ সেভ: ${cleanPkg.name} (৳${cleanPkg.price})`,
+        cleanPkg.id
+      );
       showToast(`"${cleanPkg.name}" প্যাকেজ সেভ হয়েছে!`);
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `packages/${pkg.id}`);
+      const code = (error as { code?: string })?.code || '';
+      const msg = error instanceof Error ? error.message : String(error);
+      if (
+        code === 'permission-denied' ||
+        msg.toLowerCase().includes('permission')
+      ) {
+        showToast(
+          'সেভ ব্যর্থ: Firebase Console-এ আপডেট করা firestore.rules পাবলিশ করুন।'
+        );
+      } else {
+        handleFirestoreError(error, OperationType.WRITE, `packages/${pkg.id}`);
+      }
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const handleAdminDeletePackage = async (packageId: string) => {
-    if (!isAdmin) return;
+    if (!isOwnerAdmin) return;
     setIsSubmitting(true);
     try {
-      await deleteDoc(doc(db, 'packages', packageId));
+      const batch = writeBatch(db);
+      if (dynamicPackages.length === 0 && !storeSettings.packagesCustomMode) {
+        // Seed all other defaults except the deleted one so deleting any default works on the first click
+        for (const def of DEFAULT_PACKAGES) {
+          if (def.id === packageId) continue;
+          batch.set(doc(db, 'packages', def.id), {
+            ...stripUndefined(def),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } else {
+        batch.delete(doc(db, 'packages', packageId));
+      }
+      batch.set(
+        doc(db, 'settings', 'storeConfig'),
+        {
+          ...stripUndefined({
+            ...storeSettings,
+            id: 'storeConfig' as const,
+            packagesCustomMode: true,
+          }),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+      await batch.commit();
       showToast('প্যাকেজ ডিলিট করা হয়েছে।');
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, `packages/${packageId}`);
+      const code = (error as { code?: string })?.code || '';
+      const msg = error instanceof Error ? error.message : String(error);
+      if (
+        code === 'permission-denied' ||
+        msg.toLowerCase().includes('permission')
+      ) {
+        showToast(
+          'মুছে ফেলতে ব্যর্থ: Firebase Console-এ আপডেট করা firestore.rules পাবলিশ করুন।'
+        );
+      } else {
+        handleFirestoreError(error, OperationType.DELETE, `packages/${packageId}`);
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleAdminDeleteAllPackages = async () => {
+    if (!isOwnerAdmin) return;
+    setIsSubmitting(true);
+    try {
+      const ids = dynamicPackages.map((p) => p.id);
+      const chunkSize = 200;
+      for (let i = 0; i < ids.length; i += chunkSize) {
+        const chunk = ids.slice(i, i + chunkSize);
+        const batch = writeBatch(db);
+        for (const id of chunk) {
+          batch.delete(doc(db, 'packages', id));
+        }
+        await batch.commit();
+      }
+      await setDoc(
+        doc(db, 'settings', 'storeConfig'),
+        {
+          ...stripUndefined({
+            ...storeSettings,
+            id: 'storeConfig' as const,
+            packagesCustomMode: true,
+          }),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+      showToast('সব প্যাকেজ স্থায়ীভাবে মুছে ফেলা হয়েছে।');
+    } catch (error) {
+      const code = (error as { code?: string })?.code || '';
+      const msg = error instanceof Error ? error.message : String(error);
+      if (
+        code === 'permission-denied' ||
+        msg.toLowerCase().includes('permission')
+      ) {
+        showToast(
+          'মুছে ফেলতে ব্যর্থ: Firebase Console-এ আপডেট করা firestore.rules পাবলিশ করুন।'
+        );
+      } else {
+        handleFirestoreError(error, OperationType.DELETE, 'packages');
+      }
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const handleAdminSeedDefaultPackages = async () => {
-    if (!isAdmin) return;
+    if (!isOwnerAdmin) return;
     setIsSubmitting(true);
     try {
       const batch = writeBatch(db);
@@ -1923,10 +2635,92 @@ export default function App() {
           updatedAt: serverTimestamp(),
         });
       }
+      batch.set(
+        doc(db, 'settings', 'storeConfig'),
+        {
+          ...stripUndefined({
+            ...storeSettings,
+            id: 'storeConfig' as const,
+            packagesCustomMode: true,
+          }),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
       await batch.commit();
       showToast('সকল ডিফল্ট ডায়মন্ড ও মেম্বারশিপ প্যাকেজ চালু হয়েছে!');
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, 'packages');
+      const code = (error as { code?: string })?.code || '';
+      const msg = error instanceof Error ? error.message : String(error);
+      if (
+        code === 'permission-denied' ||
+        msg.toLowerCase().includes('permission')
+      ) {
+        showToast(
+          'সেভ ব্যর্থ: Firebase Console-এ আপডেট করা firestore.rules পাবলিশ করুন।'
+        );
+      } else {
+        handleFirestoreError(error, OperationType.WRITE, 'packages');
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleAdminSaveTutorialVideo = async (
+    video: Omit<TutorialVideo, 'updatedAt'>
+  ) => {
+    if (!isAdmin) return;
+    setIsSubmitting(true);
+    try {
+      const cleanVideo = stripUndefined(video);
+      await setDoc(doc(db, 'tutorials', cleanVideo.id), {
+        ...cleanVideo,
+        updatedAt: serverTimestamp(),
+      });
+      showToast(`"${cleanVideo.title}" ভিডিও সেভ হয়েছে!`);
+      void writeAuditLog(
+        'tutorial_saved',
+        `টিউটোরিয়াল ভিডিও সেভ: ${cleanVideo.title}`,
+        cleanVideo.id
+      );
+    } catch (error) {
+      const code = (error as { code?: string })?.code || '';
+      const msg = error instanceof Error ? error.message : String(error);
+      if (
+        code === 'permission-denied' ||
+        msg.toLowerCase().includes('permission')
+      ) {
+        showToast(
+          'সেভ ব্যর্থ: Firebase Console-এ আপডেট করা firestore.rules পাবলিশ করুন।'
+        );
+      } else {
+        handleFirestoreError(error, OperationType.WRITE, `tutorials/${video.id}`);
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleAdminDeleteTutorialVideo = async (videoId: string) => {
+    if (!isOwnerAdmin) return;
+    setIsSubmitting(true);
+    try {
+      await deleteDoc(doc(db, 'tutorials', videoId));
+      showToast('টিউটোরিয়াল ভিডিও মুছে ফেলা হয়েছে।');
+    } catch (error) {
+      const code = (error as { code?: string })?.code || '';
+      const msg = error instanceof Error ? error.message : String(error);
+      if (
+        code === 'permission-denied' ||
+        msg.toLowerCase().includes('permission')
+      ) {
+        showToast(
+          'মুছে ফেলতে ব্যর্থ: Firebase Console-এ আপডেট করা firestore.rules পাবলিশ করুন।'
+        );
+      } else {
+        handleFirestoreError(error, OperationType.DELETE, `tutorials/${videoId}`);
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -1961,6 +2755,11 @@ export default function App() {
         });
       }
       showToast(`"${cleanGame.name}" গেম/ক্যাটাগরি সেভ হয়েছে!`);
+      void writeAuditLog(
+        'game_saved',
+        `গেম/ক্যাটাগরি সেভ: ${cleanGame.name}`,
+        cleanGame.id
+      );
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, `games/${game.id}`);
     } finally {
@@ -1969,7 +2768,7 @@ export default function App() {
   };
 
   const handleAdminDeleteGame = async (gameId: string) => {
-    if (!isAdmin) return;
+    if (!isOwnerAdmin) return;
     setIsSubmitting(true);
     try {
       await deleteDoc(doc(db, 'games', gameId));
@@ -1982,7 +2781,7 @@ export default function App() {
   };
 
   const handleAdminSeedDefaultGames = async () => {
-    if (!isAdmin) return;
+    if (!isOwnerAdmin) return;
     setIsSubmitting(true);
     try {
       const batch = writeBatch(db);
@@ -2031,6 +2830,11 @@ export default function App() {
         });
       }
       showToast(`"${cleanBanner.title}" ব্যানার সেভ হয়েছে!`);
+      void writeAuditLog(
+        'banner_saved',
+        `ব্যানার/বিজ্ঞাপন সেভ: ${cleanBanner.title}`,
+        cleanBanner.id
+      );
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, `banners/${banner.id}`);
     } finally {
@@ -2039,7 +2843,7 @@ export default function App() {
   };
 
   const handleAdminDeleteBanner = async (bannerId: string) => {
-    if (!isAdmin) return;
+    if (!isOwnerAdmin) return;
     setIsSubmitting(true);
     try {
       await deleteDoc(doc(db, 'banners', bannerId));
@@ -2052,7 +2856,7 @@ export default function App() {
   };
 
   const handleAdminSeedDefaultBanners = async () => {
-    if (!isAdmin) return;
+    if (!isOwnerAdmin) return;
     setIsSubmitting(true);
     try {
       const batch = writeBatch(db);
@@ -2071,11 +2875,82 @@ export default function App() {
     }
   };
 
+  const handleAdminSaveHomepageLayout = async (payload: {
+    games: Array<Omit<CatalogGame, 'updatedAt'>>;
+    packages: Array<Omit<CatalogPackage, 'updatedAt'>>;
+    banners: Array<Omit<HomeBanner, 'updatedAt'>>;
+    summary: string;
+  }) => {
+    if (!isAdmin) return;
+    setIsSubmitting(true);
+    try {
+      const ops: Array<{ path: [string, string]; data: Record<string, unknown> }> = [];
+      for (const g of payload.games) {
+        ops.push({
+          path: ['games', g.id],
+          data: { ...stripUndefined(g), updatedAt: serverTimestamp() },
+        });
+      }
+      for (const p of payload.packages) {
+        ops.push({
+          path: ['packages', p.id],
+          data: { ...stripUndefined(p), updatedAt: serverTimestamp() },
+        });
+      }
+      for (const b of payload.banners) {
+        ops.push({
+          path: ['banners', b.id],
+          data: { ...stripUndefined(b), updatedAt: serverTimestamp() },
+        });
+      }
+
+      // Chunk writes safely under Firestore's 500-op batch ceiling
+      const chunkSize = 400;
+      for (let i = 0; i < ops.length; i += chunkSize) {
+        const batch = writeBatch(db);
+        const slice = ops.slice(i, i + chunkSize);
+        for (const op of slice) {
+          batch.set(doc(db, op.path[0], op.path[1]), op.data);
+        }
+        if (i === 0 && isOwnerAdmin && payload.packages.length > 0 && !storeSettings.packagesCustomMode) {
+          batch.set(
+            doc(db, 'settings', 'storeConfig'),
+            {
+              ...stripUndefined({
+                ...storeSettings,
+                id: 'storeConfig' as const,
+                packagesCustomMode: true,
+              }),
+              updatedAt: serverTimestamp(),
+            },
+            { merge: true }
+          );
+        }
+        await batch.commit();
+      }
+
+      void writeAuditLog('homepage_layout_saved', payload.summary, 'homepage-layout');
+      showToast('হোমপেজের নতুন সাজানো ডিজাইন লাইভ হয়েছে!');
+    } catch (error) {
+      const code = (error as { code?: string })?.code || '';
+      const msg = error instanceof Error ? error.message : String(error);
+      if (code === 'permission-denied' || msg.toLowerCase().includes('permission')) {
+        showToast(
+          'সেভ ব্যর্থ: Firebase Console-এ আপডেট করা firestore.rules পাবলিশ করুন।'
+        );
+      } else {
+        handleFirestoreError(error, OperationType.WRITE, 'homepage-layout');
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   // Multi-Number & Custom Payment Accounts CRUD
   const handleAdminSavePaymentAccount = async (
     account: Omit<PaymentAccount, 'updatedAt'>
   ) => {
-    if (!isAdmin) return;
+    if (!isOwnerAdmin) return;
     setIsSubmitting(true);
     try {
       const cleanAccount = stripUndefined(account);
@@ -2118,7 +2993,7 @@ export default function App() {
   const handleAdminBatchSavePaymentAccounts = async (
     accountsToSave: Array<Omit<PaymentAccount, 'updatedAt'>>
   ) => {
-    if (!isAdmin || accountsToSave.length === 0) return;
+    if (!isOwnerAdmin || accountsToSave.length === 0) return;
     setIsSubmitting(true);
     try {
       const batch = writeBatch(db);
@@ -2163,7 +3038,7 @@ export default function App() {
   };
 
   const handleAdminDeletePaymentAccount = async (accountId: string) => {
-    if (!isAdmin) return;
+    if (!isOwnerAdmin) return;
     setIsSubmitting(true);
     try {
       await deleteDoc(doc(db, 'paymentAccounts', accountId));
@@ -2180,7 +3055,7 @@ export default function App() {
   };
 
   const handleAdminSeedDefaultPaymentAccounts = async () => {
-    if (!isAdmin) return;
+    if (!isOwnerAdmin) return;
     setIsSubmitting(true);
     try {
       const defaults = buildDefaultPaymentAccounts(storeSettings);
@@ -2207,7 +3082,7 @@ export default function App() {
     amount: number,
     reason: string
   ) => {
-    if (!isAdmin) return;
+    if (!isOwnerAdmin) return;
     const cleanAmount = Math.round(amount);
     if (!Number.isFinite(cleanAmount) || cleanAmount <= 0) return;
     setIsSubmitting(true);
@@ -2265,7 +3140,7 @@ export default function App() {
     block: boolean,
     reason: string
   ) => {
-    if (!isAdmin) return;
+    if (!isOwnerAdmin) return;
     if (isAdminEmail(user.email)) {
       showToast('অ্যাডমিন অ্যাকাউন্ট ব্লক করা যাবে না।');
       return;
@@ -2296,9 +3171,9 @@ export default function App() {
     comment: string;
   }): Promise<boolean> => {
     const cleanComment = payload.comment.trim();
-    if (!uid || !profile || !isAccountComplete) {
-      openAuthModal('register');
-      showToast('রিভিউ দিতে আগে অ্যাকাউন্ট লগইন বা রেজিস্টার করুন।');
+    if (!uid || !profile || !isAuthorizedFirebaseUser(firebaseUser)) {
+      openAuthModal('login');
+      showToast('রিভিউ দিতে নম্বর অথবা Google দিয়ে লগ ইন করুন।');
       return false;
     }
     if (profile.isBlocked) {
@@ -2328,6 +3203,14 @@ export default function App() {
       showToast('ধন্যবাদ! আপনার রিভিউটি Firebase-এ সেভ হয়েছে।');
       return true;
     } catch (error) {
+      const code = (error as { code?: string })?.code || '';
+      const msg = error instanceof Error ? error.message : String(error);
+      if (code === 'permission-denied' || msg.toLowerCase().includes('permission')) {
+        showToast(
+          'রিভিউ সেভ হয়নি: Firebase Console-এ আপডেট করা firestore.rules পাবলিশ করুন।'
+        );
+        return false;
+      }
       handleFirestoreError(error, OperationType.CREATE, `reviews/${reviewId}`);
     } finally {
       setIsSubmitting(false);
@@ -2341,6 +3224,284 @@ export default function App() {
       showToast('রিভিউটি মুছে ফেলা হয়েছে।');
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, `reviews/${reviewId}`);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleAdminDeleteOrder = async (order: TopUpOrder) => {
+    if (!isOwnerAdmin) return;
+    setIsSubmitting(true);
+    try {
+      await deleteDoc(doc(db, 'orders', order.id));
+      try {
+        await deleteDoc(doc(db, 'recentOrders', order.id));
+      } catch {
+        // Public mirror doc may not exist for older orders
+      }
+      showToast('অর্ডারটি স্থায়ীভাবে মুছে ফেলা হয়েছে।');
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (msg.includes('permission') || msg.includes('PERMISSION_DENIED')) {
+        showToast(
+          'মুছে ফেলতে ব্যর্থ: Firebase Console-এ নতুন firestore.rules পাবলিশ করুন।'
+        );
+      } else {
+        handleFirestoreError(error, OperationType.DELETE, `orders/${order.id}`);
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleAdminClearOrderHistory = async (orderIds: string[]) => {
+    if (!isOwnerAdmin || orderIds.length === 0) return;
+    setIsSubmitting(true);
+    try {
+      const chunkSize = 150;
+      for (let i = 0; i < orderIds.length; i += chunkSize) {
+        const chunk = orderIds.slice(i, i + chunkSize);
+        const batch = writeBatch(db);
+        for (const id of chunk) {
+          batch.delete(doc(db, 'orders', id));
+          batch.delete(doc(db, 'recentOrders', id));
+        }
+        await batch.commit();
+      }
+      showToast(`${orderIds.length}টি অর্ডার হিস্ট্রি মুছে ফেলা হয়েছে।`);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (msg.includes('permission') || msg.includes('PERMISSION_DENIED')) {
+        showToast(
+          'মুছে ফেলতে ব্যর্থ: Firebase Console-এ নতুন firestore.rules পাবলিশ করুন।'
+        );
+      } else {
+        handleFirestoreError(error, OperationType.DELETE, 'orders');
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleAdminDeleteDeposit = async (deposit: WalletDeposit) => {
+    if (!isOwnerAdmin) return;
+    setIsSubmitting(true);
+    try {
+      await deleteDoc(doc(db, 'deposits', deposit.id));
+      showToast('ডিপোজিট রেকর্ডটি মুছে ফেলা হয়েছে।');
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (msg.includes('permission') || msg.includes('PERMISSION_DENIED')) {
+        showToast(
+          'মুছে ফেলতে ব্যর্থ: Firebase Console-এ নতুন firestore.rules পাবলিশ করুন।'
+        );
+      } else {
+        handleFirestoreError(error, OperationType.DELETE, `deposits/${deposit.id}`);
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleAdminClearDepositHistory = async (depositIds: string[]) => {
+    if (!isOwnerAdmin || depositIds.length === 0) return;
+    setIsSubmitting(true);
+    try {
+      const chunkSize = 200;
+      for (let i = 0; i < depositIds.length; i += chunkSize) {
+        const chunk = depositIds.slice(i, i + chunkSize);
+        const batch = writeBatch(db);
+        for (const id of chunk) {
+          batch.delete(doc(db, 'deposits', id));
+        }
+        await batch.commit();
+      }
+      showToast(`${depositIds.length}টি ডিপোজিট হিস্ট্রি মুছে ফেলা হয়েছে।`);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (msg.includes('permission') || msg.includes('PERMISSION_DENIED')) {
+        showToast(
+          'মুছে ফেলতে ব্যর্থ: Firebase Console-এ নতুন firestore.rules পাবলিশ করুন।'
+        );
+      } else {
+        handleFirestoreError(error, OperationType.DELETE, 'deposits');
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleAdminDeleteWithdrawal = async (withdrawal: WalletWithdrawal) => {
+    if (!isOwnerAdmin) return;
+    setIsSubmitting(true);
+    try {
+      await deleteDoc(doc(db, 'withdrawals', withdrawal.id));
+      showToast('উইথড্র রেকর্ডটি মুছে ফেলা হয়েছে।');
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (msg.includes('permission') || msg.includes('PERMISSION_DENIED')) {
+        showToast(
+          'মুছে ফেলতে ব্যর্থ: Firebase Console-এ নতুন firestore.rules পাবলিশ করুন।'
+        );
+      } else {
+        handleFirestoreError(
+          error,
+          OperationType.DELETE,
+          `withdrawals/${withdrawal.id}`
+        );
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleAdminClearWithdrawalHistory = async (withdrawalIds: string[]) => {
+    if (!isOwnerAdmin || withdrawalIds.length === 0) return;
+    setIsSubmitting(true);
+    try {
+      const chunkSize = 200;
+      for (let i = 0; i < withdrawalIds.length; i += chunkSize) {
+        const chunk = withdrawalIds.slice(i, i + chunkSize);
+        const batch = writeBatch(db);
+        for (const id of chunk) {
+          batch.delete(doc(db, 'withdrawals', id));
+        }
+        await batch.commit();
+      }
+      showToast(`${withdrawalIds.length}টি উইথড্র হিস্ট্রি মুছে ফেলা হয়েছে।`);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (msg.includes('permission') || msg.includes('PERMISSION_DENIED')) {
+        showToast(
+          'মুছে ফেলতে ব্যর্থ: Firebase Console-এ নতুন firestore.rules পাবলিশ করুন।'
+        );
+      } else {
+        handleFirestoreError(error, OperationType.DELETE, 'withdrawals');
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleAdminDeleteSpin = async (spinId: string) => {
+    if (!isOwnerAdmin || !spinId) return;
+    setIsSubmitting(true);
+    try {
+      await deleteDoc(doc(db, 'spins', spinId));
+      showToast('গিভঅ্যাওয়ে প্রাইজ রেকর্ডটি মুছে ফেলা হয়েছে।');
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (msg.includes('permission') || msg.includes('PERMISSION_DENIED')) {
+        showToast(
+          'মুছে ফেলতে ব্যর্থ: Firebase Console-এ নতুন firestore.rules পাবলিশ করুন।'
+        );
+      } else {
+        handleFirestoreError(error, OperationType.DELETE, `spins/${spinId}`);
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleAdminClearSpins = async (spinIds: string[]) => {
+    if (!isOwnerAdmin || spinIds.length === 0) return;
+    setIsSubmitting(true);
+    try {
+      const chunkSize = 200;
+      for (let i = 0; i < spinIds.length; i += chunkSize) {
+        const chunk = spinIds.slice(i, i + chunkSize);
+        const batch = writeBatch(db);
+        for (const id of chunk) {
+          batch.delete(doc(db, 'spins', id));
+        }
+        await batch.commit();
+      }
+      showToast(`${spinIds.length}টি গিভঅ্যাওয়ে রেকর্ড মুছে ফেলা হয়েছে।`);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (msg.includes('permission') || msg.includes('PERMISSION_DENIED')) {
+        showToast(
+          'মুছে ফেলতে ব্যর্থ: Firebase Console-এ নতুন firestore.rules পাবলিশ করুন।'
+        );
+      } else {
+        handleFirestoreError(error, OperationType.DELETE, 'spins');
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleAdminDeleteSms = async (smsId: string) => {
+    if (!isOwnerAdmin || !smsId) return;
+    setIsSubmitting(true);
+    try {
+      await deleteDoc(doc(db, 'smsInbox', smsId));
+      showToast('SMS মেসেজটি মুছে ফেলা হয়েছে।');
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (msg.includes('permission') || msg.includes('PERMISSION_DENIED')) {
+        showToast(
+          'মুছে ফেলতে ব্যর্থ: Firebase Console-এ নতুন firestore.rules পাবলিশ করুন।'
+        );
+      } else {
+        handleFirestoreError(error, OperationType.DELETE, `smsInbox/${smsId}`);
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleAdminClearSms = async (smsIds: string[]) => {
+    if (!isOwnerAdmin || smsIds.length === 0) return;
+    setIsSubmitting(true);
+    try {
+      const chunkSize = 200;
+      for (let i = 0; i < smsIds.length; i += chunkSize) {
+        const chunk = smsIds.slice(i, i + chunkSize);
+        const batch = writeBatch(db);
+        for (const id of chunk) {
+          batch.delete(doc(db, 'smsInbox', id));
+        }
+        await batch.commit();
+      }
+      showToast(`${smsIds.length}টি SMS মেসেজ মুছে ফেলা হয়েছে।`);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (msg.includes('permission') || msg.includes('PERMISSION_DENIED')) {
+        showToast(
+          'মুছে ফেলতে ব্যর্থ: Firebase Console-এ নতুন firestore.rules পাবলিশ করুন।'
+        );
+      } else {
+        handleFirestoreError(error, OperationType.DELETE, 'smsInbox');
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleAdminClearReviews = async (reviewIds: string[]) => {
+    if (!isOwnerAdmin || reviewIds.length === 0) return;
+    setIsSubmitting(true);
+    try {
+      const chunkSize = 200;
+      for (let i = 0; i < reviewIds.length; i += chunkSize) {
+        const chunk = reviewIds.slice(i, i + chunkSize);
+        const batch = writeBatch(db);
+        for (const id of chunk) {
+          batch.delete(doc(db, 'reviews', id));
+        }
+        await batch.commit();
+      }
+      showToast(`${reviewIds.length}টি রিভিউ মুছে ফেলা হয়েছে।`);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (msg.includes('permission') || msg.includes('PERMISSION_DENIED')) {
+        showToast(
+          'মুছে ফেলতে ব্যর্থ: Firebase Console-এ নতুন firestore.rules পাবলিশ করুন।'
+        );
+      } else {
+        handleFirestoreError(error, OperationType.DELETE, 'reviews');
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -2362,6 +3523,11 @@ export default function App() {
           ? 'রিভিউটি সাইটে প্রকাশ করা হয়েছে।'
           : 'রিভিউটি সাইট থেকে লুকানো হয়েছে।'
       );
+      void writeAuditLog(
+        'review_updated',
+        `রিভিউ ${status === 'approved' ? 'প্রকাশিত' : 'লুকানো'}: ${review.authorName}`,
+        review.id
+      );
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `reviews/${review.id}`);
     } finally {
@@ -2378,8 +3544,8 @@ export default function App() {
     error?: string;
   }> => {
     if (!uid || !firebaseUser || !profile || (!isAccountComplete && !isAdmin)) {
-      openAuthModal('register');
-      return { ok: false, error: 'খেলতে আগে লগইন বা রেজিস্টার করুন।' };
+      openAuthModal('login');
+      return { ok: false, error: 'খেলতে ১ ক্লিকে Google দিয়ে লগ ইন করুন (অথবা ফ্রি ডেমো খেলুন)!' };
     }
     if (profile.isBlocked) {
       return {
@@ -2403,28 +3569,10 @@ export default function App() {
 
     setIsSubmitting(true);
     try {
-      const idToken = await firebaseUser.getIdToken(true);
-      const resp = await fetch('/api/spin/draw', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          firebaseIdToken: idToken,
-          configId,
-          spinCost: cost,
-          targetSpinsPerCycle: activeCfg.targetSpinsPerCycle,
-          prizes: activeCfg.prizes,
-        }),
-      });
-      const contentType = resp.headers.get('content-type') || '';
-      if (!contentType.includes('application/json')) {
-        return {
-          ok: false,
-          error:
-            'এই ফিচারটির জন্য ব্যাকএন্ড সার্ভার সংযুক্ত নেই। ফ্রি ডেমো মোড খেলুন অথবা ফুল-স্ট্যাক সার্ভারে সাইটটি চালু করুন।',
-        };
-      }
-      const data = (await resp.json()) as {
+      interface SpinDrawPayload {
         ok?: boolean;
+        serverHandled?: boolean;
+        autoCreditEnabled?: boolean;
         spinId?: string;
         winningIndex?: number;
         prize?: {
@@ -2433,62 +3581,200 @@ export default function App() {
           type: SpinPrizeType;
           cashValue: number;
         };
+        spin?: SpinRecord;
+        newBalance?: number;
+        rewardStatus?: 'pending' | 'credited' | 'delivered' | 'none';
         cycleNumber?: number;
         serverSig?: string;
         error?: string;
-      };
+      }
 
-      if (!resp.ok || !data.ok || !data.spinId || !data.prize || !data.serverSig) {
+      let drawData: SpinDrawPayload | null = null;
+
+      try {
+        const idToken = await firebaseUser.getIdToken(true);
+        const resp = await fetch('/api/spin/draw', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            firebaseIdToken: idToken,
+            configId,
+            spinCost: cost,
+            targetSpinsPerCycle: activeCfg.targetSpinsPerCycle,
+            prizes: activeCfg.prizes,
+          }),
+        });
+        const contentType = resp.headers.get('content-type') || '';
+        if (contentType.includes('application/json')) {
+          const parsed = (await resp.json()) as SpinDrawPayload;
+          if (!resp.ok || !parsed.ok) {
+            return {
+              ok: false,
+              error: parsed.error || 'গেম সম্পন্ন করা যায়নি, আবার চেষ্টা করুন।',
+            };
+          }
+          drawData = parsed;
+        }
+      } catch {
+        // Backend endpoint unavailable (e.g. static hosting) — fall through to vault-backed draw
+      }
+
+      // Server already atomically deducted spin fee, credited cash prize straight to wallet,
+      // updated the 70%/30% prize pool, and wrote spins + transactions docs in Firestore.
+      if (drawData?.serverHandled && drawData.spin) {
         return {
-          ok: false,
-          error: data.error || 'গেম সম্পন্ন করা যায়নি, আবার চেষ্টা করুন।',
+          ok: true,
+          winningIndex: drawData.winningIndex ?? 0,
+          spin: drawData.spin,
         };
       }
 
-      const prizeValue = Math.max(0, Math.round(data.prize.cashValue));
-      const rewardStatus = prizeValue > 0 ? 'pending' : 'none';
-      const txId = makeTxId('spn');
+      // Read fresh pre-funded Giveaway Vault snapshot so payouts never race or overdraw
+      let freshVault: GiveawayVault | null = null;
+      try {
+        const vaultSnap = await getDoc(doc(db, 'giveawayVault', 'shared'));
+        if (vaultSnap.exists()) {
+          freshVault = vaultSnap.data() as GiveawayVault;
+        }
+      } catch {
+        freshVault = giveawayVault;
+      }
+
+      let winningIndex = drawData?.winningIndex ?? 0;
+      let chosenPrize = drawData?.prize ?? null;
+      let spinId = drawData?.spinId || makeTxId('spn');
+      let cycleNumber = drawData?.cycleNumber ?? 1;
+      let serverSig =
+        drawData?.serverSig && drawData.serverSig.length >= 16
+          ? drawData.serverSig
+          : `vault_${spinId}_${Math.random().toString(36).slice(2, 10)}`;
+
+      // Local fair weighted draw fallback when hosted on static Vercel without /api/spin/draw
+      if (!chosenPrize) {
+        const prizes = activeCfg.prizes;
+        if (!Array.isArray(prizes) || prizes.length < 2) {
+          return { ok: false, error: 'প্রাইজ তালিকা সঠিক নয়।' };
+        }
+        const canCapWithVault = Boolean(freshVault && freshVault.enabled && freshVault.balance > 0);
+        const maxAllowedCash = canCapWithVault
+          ? Math.min(freshVault!.balance, freshVault!.maxSinglePrize)
+          : Infinity;
+        const weights = prizes.map((p) => {
+          const val = Math.max(0, Math.round(Number(p.cashValue) || 0));
+          if (val === 0 || p.type === 'empty') return Math.max(10, Math.round((p.maxWinnersPerCycle || 5) * 4));
+          if (canCapWithVault && val > maxAllowedCash) return 0;
+          return Math.max(1, Math.round(p.maxWinnersPerCycle || 1));
+        });
+        const totalWeight = weights.reduce((acc, w) => acc + w, 0);
+        let roll = Math.random() * Math.max(1, totalWeight);
+        let pickedIdx = 0;
+        for (let i = 0; i < weights.length; i += 1) {
+          if (weights[i] <= 0) continue;
+          roll -= weights[i];
+          if (roll <= 0) {
+            pickedIdx = i;
+            break;
+          }
+        }
+        const base = prizes[pickedIdx] || prizes[0];
+        const safeVal =
+          base.type !== 'empty' && base.cashValue > 0 && base.cashValue <= maxAllowedCash
+            ? Math.round(base.cashValue)
+            : 0;
+        winningIndex = pickedIdx;
+        chosenPrize =
+          safeVal > 0
+            ? {
+                id: base.id,
+                label: base.label,
+                type: 'wallet',
+                cashValue: safeVal,
+              }
+            : {
+                id: base.id,
+                label: base.cashValue > 0 ? 'আবার চেষ্টা করুন' : base.label,
+                type: 'empty',
+                cashValue: 0,
+              };
+      }
+
+      const rawPrizeValue = Math.max(0, Math.round(chosenPrize.cashValue));
+      const canAutoCreditFromVault = Boolean(
+        rawPrizeValue > 0 &&
+          freshVault &&
+          freshVault.enabled &&
+          freshVault.balance >= rawPrizeValue &&
+          rawPrizeValue <= freshVault.maxSinglePrize
+      );
+
+      // If vault is active but smaller than the won prize, keep it pending for manual 1-click admin payout
+      const prizeValue = rawPrizeValue;
+      const rewardStatus: SpinRecord['rewardStatus'] =
+        prizeValue <= 0 ? 'none' : canAutoCreditFromVault ? 'credited' : 'pending';
+      const feeTxId = makeTxId('spn');
 
       const recordPayload: SpinRecord = {
-        id: data.spinId,
+        id: spinId,
         configId,
         userId: uid,
         userName: (profile.displayName || 'Player').trim().slice(0, 80),
         cost,
-        prizeId: data.prize.id.slice(0, 64),
-        prizeLabel: data.prize.label.slice(0, 80),
-        prizeType: data.prize.type,
+        prizeId: chosenPrize.id.slice(0, 64),
+        prizeLabel: chosenPrize.label.slice(0, 80),
+        prizeType: chosenPrize.type,
         prizeValue,
         rewardStatus,
-        cycleNumber: data.cycleNumber ?? 1,
-        serverSig: data.serverSig.slice(0, 128),
+        cycleNumber,
+        serverSig: serverSig.slice(0, 128),
       };
 
+      const nextUserBalance = canAutoCreditFromVault
+        ? Math.max(0, profile.balance - cost + prizeValue)
+        : Math.max(0, profile.balance - cost);
+
       const batch = writeBatch(db);
-      batch.set(doc(db, 'spins', data.spinId), {
+      batch.set(doc(db, 'spins', spinId), {
         ...recordPayload,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
       batch.update(doc(db, 'users', uid), {
-        balance: profile.balance - cost,
-        lastTxId: data.spinId,
+        balance: nextUserBalance,
+        lastTxId: spinId,
         updatedAt: serverTimestamp(),
       });
-      batch.set(doc(db, 'transactions', txId), {
-        id: txId,
+      batch.set(doc(db, 'transactions', feeTxId), {
+        id: feeTxId,
         userId: uid,
         type: 'spin_fee',
         amount: cost,
-        description: `গিভঅ্যাওয়ে: ${data.prize.label}`.slice(0, 160),
-        refId: data.spinId,
+        description: `গিভঅ্যাওয়ে: ${chosenPrize.label}`.slice(0, 160),
+        refId: spinId,
         createdAt: serverTimestamp(),
       });
+
+      if (canAutoCreditFromVault && freshVault) {
+        const rewardTxId = makeTxId('spw');
+        batch.update(doc(db, 'giveawayVault', 'shared'), {
+          balance: Math.max(0, freshVault.balance - prizeValue),
+          totalPaidOut: (freshVault.totalPaidOut ?? 0) + prizeValue,
+          updatedAt: serverTimestamp(),
+        });
+        batch.set(doc(db, 'transactions', rewardTxId), {
+          id: rewardTxId,
+          userId: uid,
+          type: 'spin_reward',
+          amount: prizeValue,
+          description: `অটো পুরস্কার: ${chosenPrize.label}`.slice(0, 160),
+          refId: spinId,
+          createdAt: serverTimestamp(),
+        });
+      }
 
       await batch.commit();
       return {
         ok: true,
-        winningIndex: data.winningIndex ?? 0,
+        winningIndex,
         spin: recordPayload,
       };
     } catch (error) {
@@ -2498,7 +3784,7 @@ export default function App() {
         return {
           ok: false,
           error:
-            'ফায়ারবেজ সেটিংস সিঙ্ক হয়নি। অনুগ্রহ করে অ্যাডমিন প্যানেলের "প্রাইজ স্পিন" থেকে সেটিংস সেভ করুন এবং আপনার ব্যালেন্স যাচাই করুন।',
+            'অটো-ক্রেডিট চালু করতে নতুন firestore.rules ফায়ারবেজ কনসোলে Publish করুন এবং অ্যাডমিন থেকে প্রাইজ ফান্ডে টাকা যোগ করুন।',
         };
       }
       return { ok: false, error: 'ফলাফল সেভ করা যায়নি, আবার চেষ্টা করুন।' };
@@ -2511,7 +3797,7 @@ export default function App() {
     configId: SpinConfigId,
     next: Omit<SpinConfig, 'id' | 'updatedAt'>
   ) => {
-    if (!isAdmin) return;
+    if (!isOwnerAdmin) return;
     setIsSubmitting(true);
     try {
       await setDoc(doc(db, 'spinConfig', configId), {
@@ -2531,11 +3817,101 @@ export default function App() {
     }
   };
 
+  const handleAdminUpdateGiveawayVault = async (payload: {
+    action: 'add' | 'withdraw' | 'settings';
+    amount?: number;
+    enabled?: boolean;
+    maxSinglePrize?: number;
+  }) => {
+    if (!isOwnerAdmin) return;
+    setIsSubmitting(true);
+    try {
+      const vaultRef = doc(db, 'giveawayVault', 'shared');
+      const snap = await getDoc(vaultRef);
+      const current: GiveawayVault = snap.exists()
+        ? (snap.data() as GiveawayVault)
+        : {
+            id: 'shared',
+            balance: 0,
+            totalFunded: 0,
+            totalPaidOut: 0,
+            maxSinglePrize: 100,
+            enabled: true,
+          };
+
+      let nextBalance = Math.max(0, Math.round(Number(current.balance ?? 0)));
+      let nextTotalFunded = Math.max(0, Math.round(Number(current.totalFunded ?? 0)));
+      const nextTotalPaidOut = Math.max(0, Math.round(Number(current.totalPaidOut ?? 0)));
+      let nextMaxSingle = Math.max(1, Math.min(10000, Math.round(Number(current.maxSinglePrize ?? 100))));
+      let nextEnabled = Boolean(current.enabled ?? true);
+
+      if (payload.action === 'add') {
+        const addAmt = Math.max(1, Math.min(1000000, Math.round(Number(payload.amount) || 0)));
+        nextBalance = Math.min(10000000, nextBalance + addAmt);
+        nextTotalFunded = Math.min(100000000, nextTotalFunded + addAmt);
+        if (!snap.exists()) nextEnabled = true;
+        await setDoc(vaultRef, {
+          id: 'shared',
+          balance: nextBalance,
+          totalFunded: nextTotalFunded,
+          totalPaidOut: nextTotalPaidOut,
+          maxSinglePrize: nextMaxSingle,
+          enabled: nextEnabled,
+          updatedAt: serverTimestamp(),
+        });
+        showToast(`প্রাইজ মানি ফান্ডে +৳${addAmt} যোগ হয়েছে (মোট বাকি: ৳${nextBalance})!`);
+      } else if (payload.action === 'withdraw') {
+        const wdAmt = Math.max(1, Math.min(nextBalance, Math.round(Number(payload.amount) || 0)));
+        nextBalance = Math.max(0, nextBalance - wdAmt);
+        await setDoc(vaultRef, {
+          id: 'shared',
+          balance: nextBalance,
+          totalFunded: nextTotalFunded,
+          totalPaidOut: nextTotalPaidOut,
+          maxSinglePrize: nextMaxSingle,
+          enabled: nextEnabled,
+          updatedAt: serverTimestamp(),
+        });
+        showToast(`প্রাইজ মানি ফান্ড থেকে ৳${wdAmt} তোলা হয়েছে (বাকি: ৳${nextBalance})`);
+      } else {
+        nextEnabled = payload.enabled ?? nextEnabled;
+        if (typeof payload.maxSinglePrize === 'number') {
+          nextMaxSingle = Math.max(1, Math.min(10000, Math.round(payload.maxSinglePrize)));
+        }
+        await setDoc(vaultRef, {
+          id: 'shared',
+          balance: nextBalance,
+          totalFunded: nextTotalFunded,
+          totalPaidOut: nextTotalPaidOut,
+          maxSinglePrize: nextMaxSingle,
+          enabled: nextEnabled,
+          updatedAt: serverTimestamp(),
+        });
+        showToast(
+          nextEnabled
+            ? `অটো ওয়ালেট পেমেন্ট চালু আছে (সর্বোচ্চ পুরস্কার: ৳${nextMaxSingle})`
+            : 'অটো ওয়ালেট পেমেন্ট বন্ধ করা হয়েছে'
+        );
+      }
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (msg.toLowerCase().includes('permission')) {
+        showToast(
+          'প্রাইজ ফান্ড সেভ করতে নতুন firestore.rules ফায়ারবেজ কনসোলে Publish করুন।'
+        );
+      } else {
+        handleFirestoreError(error, OperationType.WRITE, 'giveawayVault/shared');
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const handleAdminFulfillSpinReward = async (
     spin: SpinRecord,
     action: 'credit' | 'deliver'
   ) => {
-    if (!isAdmin || spin.rewardStatus !== 'pending') return;
+    if (!isOwnerAdmin || spin.rewardStatus !== 'pending') return;
     setIsSubmitting(true);
     try {
       const batch = writeBatch(db);
@@ -2582,6 +3958,84 @@ export default function App() {
     }
   };
 
+  const handleAdminFulfillAllPendingSpins = async (pendingSpins: SpinRecord[]) => {
+    if (!isOwnerAdmin) return;
+    const eligible = pendingSpins.filter(
+      (s) => s.rewardStatus === 'pending' && s.prizeValue > 0 && s.prizeType === 'wallet'
+    );
+    if (eligible.length === 0) {
+      showToast('পেন্ডিং কোনো ওয়ালেট প্রাইজ নেই।');
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      // Group totals per user so multiple wins by the same player are summed accurately
+      const byUser = new Map<string, { total: number; spins: SpinRecord[] }>();
+      for (const s of eligible) {
+        const entry = byUser.get(s.userId) || { total: 0, spins: [] };
+        entry.total += Math.round(s.prizeValue);
+        entry.spins.push(s);
+        byUser.set(s.userId, entry);
+      }
+
+      const batch = writeBatch(db);
+      let paidUsers = 0;
+      let paidSpins = 0;
+      let paidAmount = 0;
+
+      for (const [targetUserId, group] of byUser.entries()) {
+        const userRef = doc(db, 'users', targetUserId);
+        const userSnap = await getDoc(userRef);
+        if (!userSnap.exists()) continue;
+        const target = userSnap.data() as UserProfile;
+        const lastTxId = makeTxId('spw');
+
+        batch.update(userRef, {
+          balance: Math.min(1000000, (target.balance ?? 0) + group.total),
+          heldBalance: target.heldBalance ?? 0,
+          lastTxId,
+          updatedAt: serverTimestamp(),
+        });
+
+        group.spins.forEach((spin, idx) => {
+          const txId = idx === 0 ? lastTxId : makeTxId('spw');
+          batch.update(doc(db, 'spins', spin.id), {
+            rewardStatus: 'credited',
+            updatedAt: serverTimestamp(),
+          });
+          batch.set(doc(db, 'transactions', txId), {
+            id: txId,
+            userId: targetUserId,
+            type: 'spin_reward',
+            amount: Math.round(spin.prizeValue),
+            description: `গিভঅ্যাওয়ে বোনাস: ${spin.prizeLabel}`.slice(0, 160),
+            refId: spin.id,
+            createdAt: serverTimestamp(),
+          });
+          paidSpins += 1;
+        });
+
+        paidUsers += 1;
+        paidAmount += group.total;
+      }
+
+      if (paidSpins === 0) {
+        showToast('পেন্ডিং বিজয়ীর কোনো প্রোফাইল পাওয়া যায়নি।');
+        return;
+      }
+
+      await batch.commit();
+      showToast(
+        `${paidSpins}টি পেন্ডিং প্রাইজ (${paidUsers} জন, মোট ৳${paidAmount}) ওয়ালেটে যোগ হয়েছে!`
+      );
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'spins');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const copyText = async (label: string, text: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -2592,14 +4046,15 @@ export default function App() {
     window.setTimeout(() => setCopiedSupport(null), 1800);
   };
 
-  const isSignedIn = Boolean(firebaseUser && firebaseUser.emailVerified);
+  const isSignedIn = isAuthorizedFirebaseUser(firebaseUser);
   const isPhoneVerified = Boolean(
     profile?.registrationCompleted === true &&
       profile?.phoneVerified === true &&
       Boolean(profile?.phoneNumber)
   );
-  const requiresPhoneVerification = Boolean(isSignedIn && !isPhoneVerified);
-  const isAccountComplete = Boolean(isSignedIn && isPhoneVerified);
+  const requiresPhoneVerification = false;
+  const isAccountComplete = Boolean(isSignedIn);
+  const headerTier = getCustomerTierStatus(profile?.totalSpent ?? 0).current;
   const canPlayGiveaway = Boolean(
     uid && firebaseUser && profile && (isAccountComplete || isAdmin)
   );
@@ -2611,46 +4066,303 @@ export default function App() {
   const storeActive = isStoreCurrentlyActive(storeSettings);
   const waUrl = formatWhatsAppUrl(storeSettings.whatsappNumber);
 
-  // Periodic Registration Signal: gently prompt unregistered guests every ~35s to register
+  // Keep browsing calm: no repeating login popup nag
   useEffect(() => {
-    if (!authReady || isAccountComplete || authSheetOpen || activeTab === 'admin') {
-      if (isAccountComplete) {
-        setRegistrationSignalOpen(false);
-      }
-      return;
+    if (registrationSignalOpen) {
+      setRegistrationSignalOpen(false);
     }
+  }, [registrationSignalOpen]);
 
-    const initialTimer = window.setTimeout(() => {
-      setRegistrationSignalOpen(true);
-    }, 9000);
+  const handleAdminSaveSubAdmin = async (payload: {
+    email: string;
+    displayName: string;
+    active: boolean;
+  }) => {
+    if (!isOwnerAdmin) return;
+    const cleaned = payload.email.trim().toLowerCase();
+    if (!/^[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}$/.test(cleaned)) return;
+    setIsSubmitting(true);
+    try {
+      await setDoc(doc(db, 'subAdmins', cleaned), {
+        id: cleaned,
+        email: cleaned,
+        displayName: payload.displayName.trim().slice(0, 80) || 'Sub-Admin',
+        active: Boolean(payload.active),
+        role: 'sub_admin',
+        addedBy: (firebaseUser?.email || ADMIN_EMAIL).trim().toLowerCase().slice(0, 120),
+        updatedAt: serverTimestamp(),
+      });
+      showToast(
+        payload.active
+          ? `${cleaned} সাব-অ্যাডমিন চালু করা হয়েছে!`
+          : `${cleaned} সাব-অ্যাডমিন বন্ধ করা হয়েছে।`
+      );
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (msg.toLowerCase().includes('permission')) {
+        showToast('সাব-অ্যাডমিন সেভ করতে নতুন firestore.rules ফায়ারবেজে Publish করুন।');
+      } else {
+        handleFirestoreError(error, OperationType.WRITE, `subAdmins/${cleaned}`);
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
-    const repeatTimer = window.setInterval(() => {
-      setRegistrationSignalOpen(true);
-    }, 35000);
+  const handleAdminDeleteSubAdmin = async (email: string) => {
+    if (!isOwnerAdmin) return;
+    const cleaned = email.trim().toLowerCase();
+    setIsSubmitting(true);
+    try {
+      // Write active:false instead of deleting the built-in initial email so rules keep it revoked
+      if (isInitialSubAdminEmail(cleaned)) {
+        await setDoc(doc(db, 'subAdmins', cleaned), {
+          id: cleaned,
+          email: cleaned,
+          displayName: 'Sub-Admin (Removed)',
+          active: false,
+          role: 'sub_admin',
+          addedBy: (firebaseUser?.email || ADMIN_EMAIL).trim().toLowerCase().slice(0, 120),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await deleteDoc(doc(db, 'subAdmins', cleaned));
+      }
+      showToast(`${cleaned} সাব-অ্যাডমিন অ্যাক্সেস বন্ধ করা হয়েছে।`);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `subAdmins/${cleaned}`);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
-    return () => {
-      window.clearTimeout(initialTimer);
-      window.clearInterval(repeatTimer);
-    };
-  }, [authReady, isAccountComplete, authSheetOpen, activeTab]);
+  const handleAdminClearAuditLogs = async (logIds: string[]) => {
+    if (!isOwnerAdmin || logIds.length === 0) return;
+    setIsSubmitting(true);
+    try {
+      const batch = writeBatch(db);
+      logIds.slice(0, 400).forEach((id) => batch.delete(doc(db, 'adminLogs', id)));
+      await batch.commit();
+      showToast(`${logIds.length} টি লগ মুছে ফেলা হয়েছে।`);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, 'adminLogs');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
-  // DEDICATED SEPARATE ADMIN PORTAL MODE (Requires both Username/Password + Verified Admin Google)
+  // --- LIVE CUSTOMER <-> ADMIN SUPPORT MESSAGING ---
+  const handleSendSupportMessage = useCallback(
+    async (rawText: string): Promise<{ ok: boolean; error?: string }> => {
+      if (!uid || !profile || !isAuthorizedFirebaseUser(firebaseUser)) {
+        return { ok: false, error: 'মেসেজ পাঠাতে আগে লগ ইন করুন।' };
+      }
+      const cleanText = rawText.trim().slice(0, 1000);
+      if (!cleanText) return { ok: false, error: 'মেসেজ খালি রাখা যাবে না।' };
+
+      const preview = cleanText.slice(0, 180);
+      const displayName = (
+        profile.displayName ||
+        firebaseUser.displayName ||
+        'BlueTopUp User'
+      )
+        .trim()
+        .slice(0, 80);
+      const email = (profile.email || firebaseUser.email || '').trim().slice(0, 120);
+      const phone = (profile.phoneNumber || '').trim().slice(0, 20);
+      const msgId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+      try {
+        const batch = writeBatch(db);
+        const threadRef = doc(db, 'supportThreads', uid);
+        const msgRef = doc(db, 'supportThreads', uid, 'messages', msgId);
+
+        if (mySupportThread) {
+          batch.update(threadRef, {
+            userName: displayName,
+            userEmail: email,
+            ...(phone ? { userPhone: phone } : {}),
+            lastMessageText: preview,
+            lastMessageSender: 'user',
+            lastMessageAt: serverTimestamp(),
+            unreadByAdmin: increment(1),
+            status: 'open',
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          batch.set(threadRef, {
+            id: uid,
+            userId: uid,
+            userName: displayName,
+            userEmail: email,
+            ...(phone ? { userPhone: phone } : {}),
+            lastMessageText: preview,
+            lastMessageSender: 'user',
+            lastMessageAt: serverTimestamp(),
+            unreadByAdmin: 1,
+            unreadByUser: 0,
+            status: 'open',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        batch.set(msgRef, {
+          id: msgId,
+          threadId: uid,
+          senderId: uid,
+          senderRole: 'user',
+          senderName: displayName,
+          text: cleanText,
+          createdAt: serverTimestamp(),
+        });
+
+        await batch.commit();
+        return { ok: true };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        if (msg.toLowerCase().includes('permission')) {
+          return {
+            ok: false,
+            error:
+              'মেসেজ চালু করতে Firebase Console-এ সর্বশেষ firestore.rules পাবলিশ করুন।',
+          };
+        }
+        return { ok: false, error: 'মেসেজ পাঠানো যায়নি। ইন্টারনেট চেক করে আবার চেষ্টা করুন।' };
+      }
+    },
+    [uid, profile, firebaseUser, mySupportThread]
+  );
+
+  const handleMarkMySupportRead = useCallback(async () => {
+    if (!uid || !mySupportThread || (mySupportThread.unreadByUser || 0) <= 0) return;
+    try {
+      await updateDoc(doc(db, 'supportThreads', uid), {
+        unreadByUser: 0,
+        updatedAt: serverTimestamp(),
+      });
+    } catch {
+      // ignore non-fatal unread reset error
+    }
+  }, [uid, mySupportThread]);
+
+  const handleSendAdminSupportReply = useCallback(
+    async (
+      threadId: string,
+      rawText: string
+    ): Promise<{ ok: boolean; error?: string }> => {
+      if (!isAdmin || !uid) {
+        return { ok: false, error: 'রিপ্লাই দেওয়ার অনুমতি নেই।' };
+      }
+      const cleanText = rawText.trim().slice(0, 1000);
+      if (!cleanText) return { ok: false, error: 'মেসেজ খালি রাখা যাবে না।' };
+
+      const preview = cleanText.slice(0, 180);
+      const senderName = (
+        firebaseUser?.displayName ||
+        (isOwnerAdmin ? 'BlueTopUp অ্যাডমিন' : 'BlueTopUp সাপোর্ট')
+      )
+        .trim()
+        .slice(0, 80);
+      const msgId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+      try {
+        const batch = writeBatch(db);
+        const threadRef = doc(db, 'supportThreads', threadId);
+        const msgRef = doc(db, 'supportThreads', threadId, 'messages', msgId);
+
+        batch.update(threadRef, {
+          lastMessageText: preview,
+          lastMessageSender: 'admin',
+          lastMessageAt: serverTimestamp(),
+          unreadByAdmin: 0,
+          unreadByUser: increment(1),
+          updatedAt: serverTimestamp(),
+        });
+
+        batch.set(msgRef, {
+          id: msgId,
+          threadId,
+          senderId: uid,
+          senderRole: 'admin',
+          senderName,
+          text: cleanText,
+          createdAt: serverTimestamp(),
+        });
+
+        await batch.commit();
+        return { ok: true };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        if (msg.toLowerCase().includes('permission')) {
+          return {
+            ok: false,
+            error:
+              'সর্বশেষ firestore.rules Firebase Console-এ পাবলিশ করা হলেই রিপ্লাই যাবে।',
+          };
+        }
+        return { ok: false, error: 'রিপ্লাই পাঠানো যায়নি। আবার চেষ্টা করুন।' };
+      }
+    },
+    [isAdmin, isOwnerAdmin, uid, firebaseUser]
+  );
+
+  const handleMarkAdminThreadRead = useCallback(
+    async (threadId: string) => {
+      if (!isAdmin) return;
+      try {
+        await updateDoc(doc(db, 'supportThreads', threadId), {
+          unreadByAdmin: 0,
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // ignore non-fatal unread reset error
+      }
+    },
+    [isAdmin]
+  );
+
+  const handleUpdateSupportThreadStatus = useCallback(
+    async (threadId: string, status: SupportThreadStatus) => {
+      if (!isAdmin) return;
+      try {
+        await updateDoc(doc(db, 'supportThreads', threadId), {
+          status,
+          updatedAt: serverTimestamp(),
+        });
+        showToast(
+          status === 'resolved'
+            ? 'আলোচনাটি সমাধান হিসেবে চিহ্নিত হয়েছে।'
+            : 'আলোচনাটি আবার খোলা হয়েছে।'
+        );
+      } catch {
+        showToast('স্ট্যাটাস আপডেট করা যায়নি।');
+      }
+    },
+    [isAdmin, showToast]
+  );
+
+  // DEDICATED SEPARATE ADMIN PORTAL MODE
+  // Owner requires AdminAuthGate; verified Sub-Admin enters restricted panel directly with Google Sign-In
   if (activeTab === 'admin') {
-    if (!adminSessionToken || !isAdmin) {
+    const canEnterSubAdminDirectly = isSubAdminUser && Boolean(firebaseUser?.emailVerified);
+    if (!isAdmin || (!canEnterSubAdminDirectly && !adminSessionToken)) {
       return (
         <>
-          <AdminAuthGate
-            adminSessionToken={adminSessionToken}
-            firebaseUser={firebaseUser}
-            isSignedIn={isSignedIn}
-            isAdmin={isAdmin}
-            authLoading={authLoading}
-            onAuthenticated={(token) => setAdminSessionToken(token)}
-            onClearToken={() => setAdminSessionToken(null)}
-            onGoogleSignIn={handleAdminGoogleSignIn}
-            onSwitchGoogleAccount={handleAdminGoogleSignIn}
-            onBackToStorefront={() => handleNavigate('home')}
-          />
+          <Suspense fallback={<TabLoadingFallback />}>
+            <AdminAuthGate
+              adminSessionToken={adminSessionToken}
+              firebaseUser={firebaseUser}
+              isSignedIn={isSignedIn}
+              isAdmin={isAdmin}
+              authLoading={authLoading}
+              onAuthenticated={(token) => setAdminSessionToken(token)}
+              onClearToken={() => setAdminSessionToken(null)}
+              onGoogleSignIn={handleAdminGoogleSignIn}
+              onSwitchGoogleAccount={handleAdminGoogleSignIn}
+              onBackToStorefront={() => handleNavigate('home')}
+            />
+          </Suspense>
           {toastMessage && (
             <div
               role="status"
@@ -2666,8 +4378,12 @@ export default function App() {
 
     return (
       <>
-        <AdminView
+        <Suspense fallback={<TabLoadingFallback />}>
+          <AdminView
           adminEmail={firebaseUser?.email || ADMIN_EMAIL}
+          adminRole={adminRole}
+          subAdmins={effectiveAdminSubAdmins}
+          auditLogs={adminAuditLogs}
           settings={storeSettings}
           packages={dynamicPackages}
           games={dynamicGames}
@@ -2682,6 +4398,8 @@ export default function App() {
           reviews={adminReviews}
           spinConfigs={spinConfigs}
           spins={adminSpins}
+          giveawayVault={giveawayVault}
+          tutorialVideos={tutorialVideos}
           adminSessionToken={adminSessionToken}
           isProcessing={isSubmitting}
           onBackToStorefront={() => handleNavigate('home')}
@@ -2689,13 +4407,22 @@ export default function App() {
           onSignOut={handleSignOut}
           onSaveSettings={handleAdminSaveSettings}
           onSaveSpinConfig={handleAdminSaveSpinConfig}
+          onUpdateGiveawayVault={handleAdminUpdateGiveawayVault}
           onFulfillSpinReward={handleAdminFulfillSpinReward}
+          onFulfillAllPendingSpins={handleAdminFulfillAllPendingSpins}
           onConfirmOrder={handleAdminConfirmOrder}
           onCancelOrderRefund={handleAdminRefundOrder}
+          onDeleteOrder={handleAdminDeleteOrder}
+          onClearOrderHistory={handleAdminClearOrderHistory}
           onProcessDeposit={handleAdminProcessDeposit}
+          onDeleteDeposit={handleAdminDeleteDeposit}
+          onClearDepositHistory={handleAdminClearDepositHistory}
           onProcessWithdrawal={handleAdminProcessWithdrawal}
+          onDeleteWithdrawal={handleAdminDeleteWithdrawal}
+          onClearWithdrawalHistory={handleAdminClearWithdrawalHistory}
           onSavePackage={handleAdminSavePackage}
           onDeletePackage={handleAdminDeletePackage}
+          onDeleteAllPackages={handleAdminDeleteAllPackages}
           onSeedDefaultPackages={handleAdminSeedDefaultPackages}
           onSaveGame={handleAdminSaveGame}
           onDeleteGame={handleAdminDeleteGame}
@@ -2703,6 +4430,7 @@ export default function App() {
           onSaveBanner={handleAdminSaveBanner}
           onDeleteBanner={handleAdminDeleteBanner}
           onSeedDefaultBanners={handleAdminSeedDefaultBanners}
+          onSaveHomepageLayout={handleAdminSaveHomepageLayout}
           onSavePaymentAccount={handleAdminSavePaymentAccount}
           onBatchSavePaymentAccounts={handleAdminBatchSavePaymentAccounts}
           onDeletePaymentAccount={handleAdminDeletePaymentAccount}
@@ -2711,7 +4439,22 @@ export default function App() {
           onToggleUserBlock={handleAdminToggleUserBlock}
           onUpdateReviewStatus={handleAdminUpdateReviewStatus}
           onDeleteReview={handleDeleteCustomerReview}
+          onClearReviews={handleAdminClearReviews}
+          onDeleteSpin={handleAdminDeleteSpin}
+          onClearSpins={handleAdminClearSpins}
+          onDeleteSms={handleAdminDeleteSms}
+          onClearSms={handleAdminClearSms}
+          onSaveTutorialVideo={handleAdminSaveTutorialVideo}
+          onDeleteTutorialVideo={handleAdminDeleteTutorialVideo}
+          onSaveSubAdmin={handleAdminSaveSubAdmin}
+          onDeleteSubAdmin={handleAdminDeleteSubAdmin}
+          onClearAuditLogs={handleAdminClearAuditLogs}
+          supportThreads={adminSupportThreads}
+          onSendSupportReply={handleSendAdminSupportReply}
+          onMarkSupportThreadRead={handleMarkAdminThreadRead}
+          onUpdateSupportThreadStatus={handleUpdateSupportThreadStatus}
         />
+        </Suspense>
 
         {toastMessage && (
           <div
@@ -2728,7 +4471,7 @@ export default function App() {
 
   // CUSTOMER STOREFRONT SHELL
   return (
-    <div className="min-h-screen w-full overflow-x-clip bg-[#F2F7FC] text-[#0B2A4A] flex flex-col">
+    <div className="min-h-[100dvh] w-full overflow-x-clip bg-[#F2F7FC] text-[#0B2A4A] flex flex-col">
       {/* Top Navigation Bar */}
       <header className="sticky top-0 z-40 bg-white/92 backdrop-blur-md border-b border-[#D9E8F7]">
         <div className="max-w-6xl mx-auto px-3 sm:px-6 h-[54px] md:h-16 flex items-center justify-between gap-2 md:gap-8">
@@ -2806,9 +4549,22 @@ export default function App() {
                 type="button"
                 onClick={() => handleNavigate('account')}
                 aria-label="Account profile"
-                className="w-9 h-9 md:w-10 md:h-10 rounded-full bg-gradient-to-br from-[#4F9DE8] to-[#1472D6] text-white flex items-center justify-center shadow-xs hover:opacity-95 transition-opacity cursor-pointer shrink-0"
+                title={`${profile?.displayName || 'Account'} · ${headerTier.titleBn}`}
+                className={`w-9 h-9 md:w-10 md:h-10 rounded-full ring-2 ${headerTier.ringClass} bg-gradient-to-br from-[#4F9DE8] to-[#1472D6] text-white flex items-center justify-center shadow-xs hover:opacity-95 transition-opacity cursor-pointer shrink-0 overflow-hidden`}
               >
-                <UserIcon className="w-4 h-4" />
+                {profile?.photoUrl ? (
+                  <img
+                    src={profile.photoUrl}
+                    alt={profile.displayName}
+                    className="w-full h-full object-cover"
+                  />
+                ) : profile?.displayName ? (
+                  <span className="text-xs sm:text-sm font-black">
+                    {profile.displayName.trim().charAt(0).toUpperCase()}
+                  </span>
+                ) : (
+                  <UserIcon className="w-4 h-4" />
+                )}
               </button>
             ) : (
               <button
@@ -3082,7 +4838,8 @@ export default function App() {
         )}
 
         {activeTab === 'topup' && (
-          <TopUpView
+          <Suspense fallback={<TabLoadingFallback />}>
+            <TopUpView
             game={selectedGame}
             initialPackageId={selectedPackageId}
             balance={currentBalance}
@@ -3093,13 +4850,6 @@ export default function App() {
             onGoToAddMoney={() => handleNavigate('addmoney')}
             onRequireSignIn={() => openAuthModal('register')}
             onLookupPlayerUid={async (targetUid: string, region: string): Promise<PlayerLookupResult> => {
-              if (!isAccountComplete) {
-                return {
-                  found: false,
-                  apiConfigured: false,
-                  error: 'UID যাচাই করতে আগে নাম, নাম্বার, পাসওয়ার্ড ও Google দিয়ে অ্যাকাউন্ট খুলুন।',
-                };
-              }
               const cleaned = targetUid.trim();
               let apiConfigured = false;
               let liveError: string | undefined;
@@ -3186,8 +4936,8 @@ export default function App() {
                       };
                     }
                   }
-                } catch (err) {
-                  handleFirestoreError(err, OperationType.GET, uidPath);
+                } catch {
+                  // Gracefully fall back if playerUids cache lookup fails for guests
                 }
               }
 
@@ -3198,70 +4948,84 @@ export default function App() {
               };
             }}
             onSubmitOrder={handleSubmitOrder}
-          />
+            />
+          </Suspense>
         )}
 
         {activeTab === 'addmoney' && (
-          <AddMoneyView
-            isSignedIn={isAccountComplete}
-            isBlocked={Boolean(profile?.isBlocked)}
-            blockReason={profile?.blockReason}
-            balance={currentBalance}
-            heldBalance={currentHeld}
-            storeSettings={storeSettings}
-            paymentAccounts={effectivePaymentAccounts}
-            deposits={deposits}
-            withdrawals={withdrawals}
-            transactions={transactions}
-            isSubmitting={isSubmitting}
-            onRequireSignIn={(mode) => openAuthModal(mode || 'register')}
-            onSubmitDeposit={handleSubmitDeposit}
-            onSubmitWithdrawal={handleSubmitWithdrawal}
-            onCancelWithdrawal={handleCancelWithdrawal}
-          />
+          <Suspense fallback={<TabLoadingFallback />}>
+            <AddMoneyView
+              isSignedIn={isAccountComplete}
+              isBlocked={Boolean(profile?.isBlocked)}
+              blockReason={profile?.blockReason}
+              balance={currentBalance}
+              heldBalance={currentHeld}
+              storeSettings={storeSettings}
+              paymentAccounts={effectivePaymentAccounts}
+              deposits={deposits}
+              withdrawals={withdrawals}
+              transactions={transactions}
+              isSubmitting={isSubmitting}
+              onRequireSignIn={(mode) => openAuthModal(mode || 'register')}
+              onSubmitDeposit={handleSubmitDeposit}
+              onSubmitWithdrawal={handleSubmitWithdrawal}
+              onCancelWithdrawal={handleCancelWithdrawal}
+            />
+          </Suspense>
         )}
 
-        {activeTab === 'tutorial' && <TutorialView />}
+        {activeTab === 'tutorial' && (
+          <Suspense fallback={<TabLoadingFallback />}>
+            <TutorialView videos={tutorialVideos} />
+          </Suspense>
+        )}
 
         {activeTab === 'spin' && (
-          <SpinGiveawayView
-            configs={spinConfigs}
-            initialMode={selectedSpinMode}
-            balance={currentBalance}
-            isSignedIn={canPlayGiveaway}
-            mySpins={mySpins}
-            recentWinners={recentSpinWinners}
-            onBack={() => handleNavigate('home')}
-            onGoToAddMoney={() => handleNavigate('addmoney')}
-            onRequireSignIn={() => openAuthModal('register')}
-            onPlaySpin={handlePlaySpin}
-          />
+          <Suspense fallback={<TabLoadingFallback />}>
+            <SpinGiveawayView
+              configs={spinConfigs}
+              initialMode={selectedSpinMode}
+              balance={currentBalance}
+              isSignedIn={canPlayGiveaway}
+              mySpins={mySpins}
+              recentWinners={recentSpinWinners}
+              onBack={() => handleNavigate('home')}
+              onGoToAddMoney={() => handleNavigate('addmoney')}
+              onRequireSignIn={() => openAuthModal('register')}
+              onPlaySpin={handlePlaySpin}
+            />
+          </Suspense>
         )}
 
         {activeTab === 'history' && (
-          <HistoryView
-            isSignedIn={isAccountComplete}
-            orders={orders}
-            transactions={transactions}
-            isSubmitting={isSubmitting}
-            onRequireSignIn={(mode) => openAuthModal(mode || 'register')}
-            onGoHome={() => handleNavigate('home')}
-            onGoToWithdraw={() => handleNavigate('addmoney')}
-            onCancelOrder={handleCancelOrder}
-          />
+          <Suspense fallback={<TabLoadingFallback />}>
+            <HistoryView
+              isSignedIn={isAccountComplete}
+              orders={orders}
+              transactions={transactions}
+              isSubmitting={isSubmitting}
+              onRequireSignIn={(mode) => openAuthModal(mode || 'register')}
+              onGoHome={() => handleNavigate('home')}
+              onGoToWithdraw={() => handleNavigate('addmoney')}
+              onCancelOrder={handleCancelOrder}
+            />
+          </Suspense>
         )}
 
         {activeTab === 'account' && (
-          <AccountView
-            profile={profile}
-            isSignedIn={isAccountComplete}
-            requiresPhoneVerification={requiresPhoneVerification}
-            isAdmin={isAdmin}
-            onRequireSignIn={(mode) => openAuthModal(mode || 'register')}
-            onSignOut={handleSignOut}
-            onUpdateDisplayName={handleUpdateDisplayName}
-            onNavigate={handleNavigate}
-          />
+          <Suspense fallback={<TabLoadingFallback />}>
+            <AccountView
+              profile={profile}
+              isSignedIn={isAccountComplete}
+              requiresPhoneVerification={requiresPhoneVerification}
+              isAdmin={isAdmin}
+              onRequireSignIn={(mode) => openAuthModal(mode || 'login')}
+              onSignOut={handleSignOut}
+              onUpdateDisplayName={handleUpdateDisplayName}
+              onUpdateProfilePhoto={handleUpdateProfilePhoto}
+              onNavigate={handleNavigate}
+            />
+          </Suspense>
         )}
       </main>
 
@@ -3330,12 +5094,27 @@ export default function App() {
         </div>
       </nav>
 
-      {/* Floating WhatsApp & Support Menu */}
+      {/* Floating Live Chat & Support Menu */}
       <SupportFab
         hasStickyBar={activeTab === 'topup'}
         whatsappNumber={storeSettings.whatsappNumber}
         telegramLink={storeSettings.telegramLink}
+        unreadCount={mySupportThread?.unreadByUser || 0}
+        onOpenChat={() => setSupportChatOpen(true)}
         onOpenSupportModal={() => setSupportModalOpen(true)}
+      />
+
+      {/* Real-time Customer <-> Admin Live Chat Sheet */}
+      <SupportChatModal
+        open={supportChatOpen}
+        onClose={() => setSupportChatOpen(false)}
+        userId={uid || null}
+        userName={profile?.displayName || firebaseUser?.displayName || ''}
+        isLoggedIn={isAuthorizedFirebaseUser(firebaseUser)}
+        thread={mySupportThread}
+        onOpenLogin={() => openAuthModal('login')}
+        onSendMessage={handleSendSupportMessage}
+        onMarkRead={handleMarkMySupportRead}
       />
 
       {/* Toast Notification */}
@@ -3415,20 +5194,26 @@ export default function App() {
       )}
 
       {/* Account Registration & Login Auth Sheet */}
-      <AuthSheet
-        open={authSheetOpen}
-        initialMode={authModalMode}
-        loading={authLoading}
-        error={authError}
-        firebaseUser={firebaseUser}
-        initialDisplayName={profile?.displayName}
-        requiresRegistrationCompletion={!isPhoneVerified}
-        onClose={() => setAuthSheetOpen(false)}
-        onGoogleSignIn={handleGoogleSignIn}
-        onEmailPasswordSignIn={handleEmailPasswordSignIn}
-        onSignOut={handleSignOut}
-        onCompleteRegistration={handleCompletePhoneRegistration}
-      />
+      {authSheetOpen && (
+        <Suspense fallback={null}>
+          <AuthSheet
+            open={authSheetOpen}
+            initialMode={authModalMode}
+            loading={authLoading}
+            error={authError}
+            firebaseUser={firebaseUser}
+            initialDisplayName={profile?.displayName}
+            requiresRegistrationCompletion={!isPhoneVerified}
+            onClose={() => setAuthSheetOpen(false)}
+            onGoogleSignIn={handleGoogleSignIn}
+            onPhoneSignIn={handlePhonePasswordSignIn}
+            onPhoneRegister={handlePhonePasswordRegister}
+            onEmailPasswordSignIn={handleEmailPasswordSignIn}
+            onSignOut={handleSignOut}
+            onCompleteRegistration={handleCompletePhoneRegistration}
+          />
+        </Suspense>
+      )}
 
       {/* Order Placed (Pending Escrow Hold) Receipt Modal */}
       {receiptOrder && (
@@ -3520,6 +5305,17 @@ export default function App() {
               সার্ভিস সময় ({formatTime12h(storeSettings.activeStart)} –{' '}
               {formatTime12h(storeSettings.activeEnd)}) এর মধ্যে যেকোনো অর্ডার বা পেমেন্ট সহায়তার জন্য যোগাযোগ করুন।
             </p>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSupportModalOpen(false);
+                setSupportChatOpen(true);
+              }}
+              className="w-full min-h-[44px] mb-3 rounded-xl bg-[#1472D6] hover:bg-[#0F5FB5] text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 shadow-xs cursor-pointer transition-colors"
+            >
+              <span>সরাসরি অ্যাডমিনকে মেসেজ দিন (লাইভ চ্যাট)</span>
+            </button>
 
             <div className="space-y-2.5 mb-5">
               <div className="p-3.5 rounded-xl bg-[#F5FAFF] border border-[#D9E8F7] flex items-center justify-between gap-3">
@@ -3811,6 +5607,10 @@ export default function App() {
       )}
 
       <OfflineIndicator />
+      <BrandEntrySplash
+        show={showEntrySplash}
+        onFinish={() => setShowEntrySplash(false)}
+      />
     </div>
   );
 }

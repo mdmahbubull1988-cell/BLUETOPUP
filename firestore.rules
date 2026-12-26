@@ -19,8 +19,18 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function isPhoneAuthUser() {
+      return request.auth != null
+        && ('email' in request.auth.token)
+        && request.auth.token.email is string
+        && request.auth.token.email.matches('^8801[3-9][0-9]{8}@phone\\.bluetopup\\.app$');
+    }
+
     function isSignedIn() {
-      return request.auth != null && request.auth.token.email_verified == true;
+      return request.auth != null && (
+        request.auth.token.email_verified == true
+        || isPhoneAuthUser()
+      );
     }
 
     function isOwner(userId) {
@@ -28,11 +38,41 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isSignedIn() && (
-        request.auth.token.email == 'mdmahbubull1988@gmail.com'
-        || request.auth.token.email == 'ha7409757@gmail.com'
-        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && (
+          request.auth.token.email == 'mdmahbubull1988@gmail.com'
+          || request.auth.token.email == 'ha7409757@gmail.com'
+          || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
+    function isValidEmailKey(email) {
+      return email is string
+        && email.size() >= 5
+        && email.size() <= 120
+        && email.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function isSubAdmin() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && ('email' in request.auth.token)
+        && isValidEmailKey(request.auth.token.email.lower())
+        && (
+          (
+            exists(/databases/$(database)/documents/subAdmins/$(request.auth.token.email.lower()))
+            && get(/databases/$(database)/documents/subAdmins/$(request.auth.token.email.lower())).data.active == true
+          )
+          || (
+            request.auth.token.email.lower() == 'mdarmans1001@gmail.com'
+            && !exists(/databases/$(database)/documents/subAdmins/mdarmans1001@gmail.com)
+          )
+        );
+    }
+
+    function isStaff() {
+      return isAdmin() || isSubAdmin();
     }
 
     function currentHeldBalance(userData) {
@@ -50,10 +90,20 @@ service cloud.firestore {
     // --- Validation Blueprints ---
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'email', 'balance', 'heldBalance', 'totalOrders', 'totalSpent', 'lastTxId', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'email', 'phoneNumber', 'phoneVerified', 'registrationCompleted', 'passwordSalt', 'passwordHash', 'balance', 'heldBalance', 'totalOrders', 'totalSpent', 'lastTxId', 'isBlocked', 'blockReason', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoUrl', 'authMethod', 'phoneNumber', 'phoneVerified', 'registrationCompleted', 'passwordSalt', 'passwordHash', 'balance', 'heldBalance', 'totalOrders', 'totalSpent', 'lastTxId', 'isBlocked', 'blockReason', 'createdAt', 'updatedAt'])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && (!('photoUrl' in data) || (
+          data.photoUrl is string
+          && data.photoUrl.size() <= 85000
+          && (
+            data.photoUrl == ''
+            || data.photoUrl.matches('^https?://.*')
+            || data.photoUrl.matches('^data:image/(png|jpeg|jpg|webp);base64,.*')
+          )
+        ))
+        && (!('authMethod' in data) || data.authMethod in ['google', 'phone', 'email'])
         && (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() >= 8 && data.phoneNumber.size() <= 20 && data.phoneNumber.matches('^\\+[1-9][0-9]{7,15}$')))
         && (!('phoneVerified' in data) || data.phoneVerified is bool)
         && (!('registrationCompleted' in data) || data.registrationCompleted is bool)
@@ -230,7 +280,7 @@ service cloud.firestore {
 
     function isValidStoreSettings(data) {
       return data.keys().hasAll(['id', 'activeStart', 'activeEnd', 'slaMinutes', 'isManualOnline', 'noticeText', 'bkashNumber', 'nagadNumber', 'rocketNumber', 'whatsappNumber', 'minWithdrawAmount', 'withdrawFee', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'activeStart', 'activeEnd', 'slaMinutes', 'isManualOnline', 'noticeText', 'bkashNumber', 'nagadNumber', 'rocketNumber', 'whatsappNumber', 'telegramLink', 'helplineNumber', 'androidAppUrl', 'androidAppTitle', 'androidAppNote', 'adEnabled', 'adTitle', 'adSubtitle', 'adImageUrl', 'adLinkUrl', 'adCtaText', 'fbPixelId', 'googleTagId', 'minWithdrawAmount', 'withdrawFee', 'autoDepositEnabled', 'autoApproveMax', 'autoDepositMethods', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'activeStart', 'activeEnd', 'slaMinutes', 'isManualOnline', 'noticeText', 'bkashNumber', 'nagadNumber', 'rocketNumber', 'whatsappNumber', 'telegramLink', 'helplineNumber', 'androidAppUrl', 'androidAppTitle', 'androidAppNote', 'adEnabled', 'adTitle', 'adSubtitle', 'adImageUrl', 'adLinkUrl', 'adCtaText', 'fbPixelId', 'googleTagId', 'minWithdrawAmount', 'withdrawFee', 'autoDepositEnabled', 'autoApproveMax', 'autoDepositMethods', 'packagesCustomMode', 'updatedAt'])
         && data.id == 'storeConfig'
         && data.activeStart is string && data.activeStart.size() == 5 && data.activeStart.matches('^[0-2][0-9]:[0-5][0-9]$')
         && data.activeEnd is string && data.activeEnd.size() == 5 && data.activeEnd.matches('^[0-2][0-9]:[0-5][0-9]$')
@@ -268,6 +318,20 @@ service cloud.firestore {
             && data.autoDepositMethods.size() <= 3
             && data.autoDepositMethods.hasOnly(['bKash', 'Nagad', 'Rocket']))
         ))
+        && (!('packagesCustomMode' in data) || data.packagesCustomMode is bool)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTutorialVideo(data, videoId) {
+      return data.keys().hasAll(['id', 'title', 'description', 'videoUrl', 'sortOrder', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'description', 'videoUrl', 'duration', 'sortOrder', 'updatedAt'])
+        && data.id is string && data.id == videoId && isValidId(data.id)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+        && data.description is string && data.description.size() <= 300
+        && data.videoUrl is string && data.videoUrl.size() >= 10 && data.videoUrl.size() <= 400
+        && data.videoUrl.matches('^https?://.*')
+        && (!('duration' in data) || (data.duration is string && data.duration.size() <= 20))
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 10000
         && data.updatedAt is timestamp;
     }
 
@@ -343,6 +407,68 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidGiveawayVault(data, vaultId) {
+      return vaultId == 'shared'
+        && data.keys().hasAll(['id', 'balance', 'totalFunded', 'totalPaidOut', 'maxSinglePrize', 'enabled', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'balance', 'totalFunded', 'totalPaidOut', 'maxSinglePrize', 'enabled', 'updatedAt'])
+        && data.id == 'shared'
+        && data.balance is number && data.balance >= 0 && data.balance <= 10000000
+        && data.totalFunded is number && data.totalFunded >= 0 && data.totalFunded <= 100000000
+        && data.totalPaidOut is number && data.totalPaidOut >= 0 && data.totalPaidOut <= 100000000
+        && data.maxSinglePrize is number && data.maxSinglePrize >= 1 && data.maxSinglePrize <= 10000
+        && data.enabled is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVaultPayout(vaultBefore, vaultAfter) {
+      let spinId = getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastTxId;
+      let spinAfter = getAfter(/databases/$(database)/documents/spins/$(spinId)).data;
+      let userBefore = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      let userAfter = getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      let payout = vaultBefore.balance - vaultAfter.balance;
+      return vaultBefore.enabled == true
+        && vaultAfter.diff(vaultBefore).affectedKeys().hasOnly(['balance', 'totalPaidOut', 'updatedAt'])
+        && vaultAfter.updatedAt == request.time
+        && vaultAfter.balance >= 0
+        && vaultAfter.balance < vaultBefore.balance
+        && payout <= vaultBefore.maxSinglePrize
+        && vaultAfter.totalPaidOut == vaultBefore.totalPaidOut + payout
+        && isNotBlocked(userBefore)
+        && isValidId(spinId)
+        && !exists(/databases/$(database)/documents/spins/$(spinId))
+        && existsAfter(/databases/$(database)/documents/spins/$(spinId))
+        && spinAfter.userId == request.auth.uid
+        && spinAfter.rewardStatus == 'credited'
+        && spinAfter.prizeValue == payout
+        && userAfter.balance == userBefore.balance - spinAfter.cost + payout;
+    }
+
+    function isValidSubAdminRecord(data, subAdminId) {
+      return isValidEmailKey(subAdminId)
+        && data.keys().hasAll(['id', 'email', 'displayName', 'active', 'role', 'addedBy', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'email', 'displayName', 'active', 'role', 'addedBy', 'updatedAt'])
+        && data.id == subAdminId
+        && data.email == subAdminId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.active is bool
+        && data.role == 'sub_admin'
+        && data.addedBy is string && data.addedBy.size() >= 3 && data.addedBy.size() <= 120
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminAuditLog(data, logId) {
+      return isValidId(logId)
+        && data.keys().hasAll(['id', 'actorEmail', 'actorRole', 'action', 'summary', 'targetId', 'createdAt'])
+        && data.keys().hasOnly(['id', 'actorEmail', 'actorRole', 'action', 'summary', 'targetId', 'createdAt'])
+        && data.id == logId
+        && data.actorEmail is string && data.actorEmail.size() >= 3 && data.actorEmail.size() <= 120
+        && data.actorRole in ['owner', 'sub_admin']
+        && data.action is string && data.action.size() >= 2 && data.action.size() <= 64
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 240
+        && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
     // --- Collection Rules ---
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
@@ -361,6 +487,15 @@ service cloud.firestore {
           (
             (!('phoneVerified' in incoming()) || incoming().phoneVerified == false)
             && (!('registrationCompleted' in incoming()) || incoming().registrationCompleted == false)
+          )
+          || (
+            isPhoneAuthUser()
+            && incoming().email == request.auth.token.email
+            && ('phoneNumber' in incoming())
+            && incoming().phoneNumber.matches('^\\+8801[3-9][0-9]{8}$')
+            && (!('authMethod' in incoming()) || incoming().authMethod == 'phone')
+            && (!('registrationCompleted' in incoming()) || incoming().registrationCompleted == true)
+            && (!('phoneVerified' in incoming()) || incoming().phoneVerified == false)
           )
           || (
             ('phoneVerified' in incoming()) && incoming().phoneVerified == true
@@ -391,6 +526,53 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'heldBalance', 'totalOrders', 'totalSpent', 'lastTxId', 'isBlocked', 'blockReason', 'updatedAt'])
           )
           ||
+          // Sub-Admin atomic-only operational updates (NO blocking, NO manual balance edits, NO PII reads)
+          (
+            isSubAdmin() && (
+              // Approve a pending deposit by exact deposit.amount
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lastTxId', 'updatedAt'])
+                && incoming().balance > existing().balance
+                && isValidId(incoming().lastTxId)
+                && exists(/databases/$(database)/documents/deposits/$(incoming().lastTxId))
+                && get(/databases/$(database)/documents/deposits/$(incoming().lastTxId)).data.userId == userId
+                && get(/databases/$(database)/documents/deposits/$(incoming().lastTxId)).data.status == 'pending'
+                && getAfter(/databases/$(database)/documents/deposits/$(incoming().lastTxId)).data.status == 'approved'
+                && (incoming().balance - existing().balance)
+                   == get(/databases/$(database)/documents/deposits/$(incoming().lastTxId)).data.amount
+              )
+              ||
+              // Complete a pending order by exact order.price
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['heldBalance', 'totalOrders', 'totalSpent', 'lastTxId', 'updatedAt'])
+                && isValidId(incoming().lastTxId)
+                && exists(/databases/$(database)/documents/orders/$(incoming().lastTxId))
+                && get(/databases/$(database)/documents/orders/$(incoming().lastTxId)).data.userId == userId
+                && get(/databases/$(database)/documents/orders/$(incoming().lastTxId)).data.status == 'pending'
+                && getAfter(/databases/$(database)/documents/orders/$(incoming().lastTxId)).data.status == 'completed'
+                && incoming().heldBalance
+                   == currentHeldBalance(existing()) - get(/databases/$(database)/documents/orders/$(incoming().lastTxId)).data.price
+                && incoming().totalOrders == existing().totalOrders + 1
+                && incoming().totalSpent
+                   == existing().totalSpent + get(/databases/$(database)/documents/orders/$(incoming().lastTxId)).data.price
+              )
+              ||
+              // Cancel/refund a pending order back to customer balance by exact order.price
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'heldBalance', 'lastTxId', 'updatedAt'])
+                && isValidId(incoming().lastTxId)
+                && exists(/databases/$(database)/documents/orders/$(incoming().lastTxId))
+                && get(/databases/$(database)/documents/orders/$(incoming().lastTxId)).data.userId == userId
+                && get(/databases/$(database)/documents/orders/$(incoming().lastTxId)).data.status == 'pending'
+                && getAfter(/databases/$(database)/documents/orders/$(incoming().lastTxId)).data.status == 'cancelled'
+                && incoming().heldBalance
+                   == currentHeldBalance(existing()) - get(/databases/$(database)/documents/orders/$(incoming().lastTxId)).data.price
+                && incoming().balance
+                   == existing().balance + get(/databases/$(database)/documents/orders/$(incoming().lastTxId)).data.price
+              )
+            )
+          )
+          ||
           (
             isOwner(userId) && (
               // One-time backfill for legacy profiles missing heldBalance
@@ -400,8 +582,8 @@ service cloud.firestore {
                 && incoming().heldBalance == 0
               )
               ||
-              // Action 1: Display name update
-              (incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']))
+              // Action 1: Display name and/or profile photo update
+              (incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt']))
               ||
               // Action 2: Place pending order (hold available balance -> heldBalance)
               (
@@ -467,17 +649,37 @@ service cloud.firestore {
                 )
               )
               ||
-              // Action 7: Giveaway Game Play (strictly deduct exact spinCost verified atomically by /spins/{spinId})
+              // Action 7: Giveaway Game Play (classic debit OR atomic pre-funded giveawayVault auto-credit)
               (
                 isNotBlocked(existing())
                 && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lastTxId', 'updatedAt'])
-                && incoming().balance < existing().balance
                 && incoming().balance >= 0
+                && isValidId(incoming().lastTxId)
                 && !exists(/databases/$(database)/documents/spins/$(incoming().lastTxId))
                 && existsAfter(/databases/$(database)/documents/spins/$(incoming().lastTxId))
                 && getAfter(/databases/$(database)/documents/spins/$(incoming().lastTxId)).data.userId == request.auth.uid
                 && getAfter(/databases/$(database)/documents/spins/$(incoming().lastTxId)).data.configId in ['main', 'mystery_box', 'scratch_card']
-                && (existing().balance - incoming().balance) == getAfter(/databases/$(database)/documents/spins/$(incoming().lastTxId)).data.cost
+                && (
+                  (
+                    incoming().balance < existing().balance
+                    && getAfter(/databases/$(database)/documents/spins/$(incoming().lastTxId)).data.rewardStatus in ['pending', 'none']
+                    && (existing().balance - incoming().balance) == getAfter(/databases/$(database)/documents/spins/$(incoming().lastTxId)).data.cost
+                  )
+                  ||
+                  (
+                    getAfter(/databases/$(database)/documents/spins/$(incoming().lastTxId)).data.rewardStatus == 'credited'
+                    && getAfter(/databases/$(database)/documents/spins/$(incoming().lastTxId)).data.prizeValue > 0
+                    && exists(/databases/$(database)/documents/giveawayVault/shared)
+                    && get(/databases/$(database)/documents/giveawayVault/shared).data.enabled == true
+                    && get(/databases/$(database)/documents/giveawayVault/shared).data.balance >= getAfter(/databases/$(database)/documents/spins/$(incoming().lastTxId)).data.prizeValue
+                    && getAfter(/databases/$(database)/documents/spins/$(incoming().lastTxId)).data.prizeValue <= get(/databases/$(database)/documents/giveawayVault/shared).data.maxSinglePrize
+                    && getAfter(/databases/$(database)/documents/giveawayVault/shared).data.balance
+                       == get(/databases/$(database)/documents/giveawayVault/shared).data.balance - getAfter(/databases/$(database)/documents/spins/$(incoming().lastTxId)).data.prizeValue
+                    && getAfter(/databases/$(database)/documents/giveawayVault/shared).data.updatedAt == request.time
+                    && incoming().balance
+                       == existing().balance - getAfter(/databases/$(database)/documents/spins/$(incoming().lastTxId)).data.cost + getAfter(/databases/$(database)/documents/spins/$(incoming().lastTxId)).data.prizeValue
+                  )
+                )
               )
             )
           )
@@ -489,7 +691,7 @@ service cloud.firestore {
       allow list: if existing().sortOrder >= 0;
 
       allow create, update: if isValidId(gameId)
-        && isAdmin()
+        && isStaff()
         && isValidCatalogGame(incoming(), gameId)
         && incoming().updatedAt == request.time;
 
@@ -501,7 +703,7 @@ service cloud.firestore {
       allow list: if existing().sortOrder >= 0;
 
       allow create, update: if isValidId(bannerId)
-        && isAdmin()
+        && isStaff()
         && isValidHomeBanner(incoming(), bannerId)
         && incoming().updatedAt == request.time;
 
@@ -525,7 +727,7 @@ service cloud.firestore {
       allow list: if existing().sortOrder >= 0;
 
       allow create, update: if isValidId(packageId)
-        && isAdmin()
+        && isStaff()
         && isValidCatalogPackage(incoming(), packageId)
         && incoming().updatedAt == request.time;
 
@@ -533,8 +735,8 @@ service cloud.firestore {
     }
 
     match /orders/{orderId} {
-      allow get: if isValidId(orderId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow get: if isValidId(orderId) && isSignedIn() && (existing().userId == request.auth.uid || isStaff());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isStaff());
 
       allow create: if isValidId(orderId)
         && isSignedIn()
@@ -546,7 +748,6 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
         && isNotBlocked(get(/databases/$(database)/documents/users/$(request.auth.uid)).data)
-        && (isPhoneVerified(get(/databases/$(database)/documents/users/$(request.auth.uid)).data) || isAdmin())
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance >= incoming().price
         && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance
            == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance - incoming().price
@@ -565,7 +766,7 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rejectReason', 'updatedAt'])
         && (
           (
-            isAdmin()
+            isStaff()
             && incoming().status in ['completed', 'cancelled']
           )
           ||
@@ -579,6 +780,8 @@ service cloud.firestore {
                == currentHeldBalance(get(/databases/$(database)/documents/users/$(request.auth.uid)).data) - existing().price
           )
         );
+
+      allow delete: if isValidId(orderId) && isAdmin();
     }
 
     match /usedTrxIds/{trxId} {
@@ -590,8 +793,8 @@ service cloud.firestore {
     }
 
     match /deposits/{depositId} {
-      allow get: if isValidId(depositId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow get: if isValidId(depositId) && isSignedIn() && (existing().userId == request.auth.uid || isStaff());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isStaff());
 
       allow create: if isValidId(depositId)
         && isSignedIn()
@@ -605,18 +808,19 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
         && isNotBlocked(get(/databases/$(database)/documents/users/$(request.auth.uid)).data)
-        && (isPhoneVerified(get(/databases/$(database)/documents/users/$(request.auth.uid)).data) || isAdmin())
         && !exists(/databases/$(database)/documents/usedTrxIds/$(incoming().trxId))
         && existsAfter(/databases/$(database)/documents/usedTrxIds/$(incoming().trxId));
 
       allow update: if isValidId(depositId)
-        && isAdmin()
+        && isStaff()
         && isValidDeposit(incoming(), depositId)
         && existing().status == 'pending'
         && incoming().status in ['approved', 'rejected']
         && (!('approvedAt' in incoming()) || incoming().approvedAt == request.time)
         && (!('approvedBy' in incoming()) || incoming().approvedBy != 'auto-sms')
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedBy', 'approvedAt']);
+
+      allow delete: if isValidId(depositId) && isAdmin();
     }
 
     match /withdrawals/{withdrawId} {
@@ -632,7 +836,6 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
         && isNotBlocked(get(/databases/$(database)/documents/users/$(request.auth.uid)).data)
-        && (isPhoneVerified(get(/databases/$(database)/documents/users/$(request.auth.uid)).data) || isAdmin())
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance >= incoming().amount
         && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance
            == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance - incoming().amount
@@ -665,6 +868,8 @@ service cloud.firestore {
                == currentHeldBalance(get(/databases/$(database)/documents/users/$(request.auth.uid)).data) - existing().amount
           )
         );
+
+      allow delete: if isValidId(withdrawId) && isAdmin();
     }
 
     match /transactions/{txId} {
@@ -678,10 +883,50 @@ service cloud.firestore {
         && (
           isAdmin()
           || (
+            isSubAdmin()
+            && (
+              (
+                incoming().type == 'deposit_approved'
+                && exists(/databases/$(database)/documents/deposits/$(incoming().refId))
+                && get(/databases/$(database)/documents/deposits/$(incoming().refId)).data.status == 'pending'
+                && getAfter(/databases/$(database)/documents/deposits/$(incoming().refId)).data.status == 'approved'
+                && incoming().userId == get(/databases/$(database)/documents/deposits/$(incoming().refId)).data.userId
+                && incoming().amount == get(/databases/$(database)/documents/deposits/$(incoming().refId)).data.amount
+              )
+              || (
+                incoming().type == 'order_completed'
+                && exists(/databases/$(database)/documents/orders/$(incoming().refId))
+                && get(/databases/$(database)/documents/orders/$(incoming().refId)).data.status == 'pending'
+                && getAfter(/databases/$(database)/documents/orders/$(incoming().refId)).data.status == 'completed'
+                && incoming().userId == get(/databases/$(database)/documents/orders/$(incoming().refId)).data.userId
+                && incoming().amount == get(/databases/$(database)/documents/orders/$(incoming().refId)).data.price
+              )
+              || (
+                incoming().type == 'order_refund'
+                && exists(/databases/$(database)/documents/orders/$(incoming().refId))
+                && get(/databases/$(database)/documents/orders/$(incoming().refId)).data.status == 'pending'
+                && getAfter(/databases/$(database)/documents/orders/$(incoming().refId)).data.status == 'cancelled'
+                && incoming().userId == get(/databases/$(database)/documents/orders/$(incoming().refId)).data.userId
+                && incoming().amount == get(/databases/$(database)/documents/orders/$(incoming().refId)).data.price
+              )
+            )
+          )
+          || (
             incoming().userId == request.auth.uid
-            && incoming().type in ['order_hold', 'order_refund', 'withdraw_hold', 'withdraw_refund', 'spin_fee']
+            && (
+              incoming().type in ['order_hold', 'order_refund', 'withdraw_hold', 'withdraw_refund', 'spin_fee']
+              || (
+                incoming().type == 'spin_reward'
+                && existsAfter(/databases/$(database)/documents/spins/$(incoming().refId))
+                && getAfter(/databases/$(database)/documents/spins/$(incoming().refId)).data.userId == request.auth.uid
+                && getAfter(/databases/$(database)/documents/spins/$(incoming().refId)).data.rewardStatus == 'credited'
+                && incoming().amount == getAfter(/databases/$(database)/documents/spins/$(incoming().refId)).data.prizeValue
+              )
+            )
           )
         );
+
+      allow delete: if isValidId(txId) && isAdmin();
     }
 
     match /settings/{settingId} {
@@ -707,9 +952,11 @@ service cloud.firestore {
         && isValidRecentOrder(incoming(), orderId)
         && incoming().diff(existing()).affectedKeys().hasOnly(['status'])
         && (
-          isAdmin()
+          isStaff()
           || (isSignedIn() && existing().userId == request.auth.uid && incoming().status == 'cancelled')
         );
+
+      allow delete: if isValidId(orderId) && isAdmin();
     }
 
     match /playerUids/{playerUid} {
@@ -739,11 +986,11 @@ service cloud.firestore {
       allow get: if isValidId(reviewId) && (
         existing().status == 'approved'
         || (isSignedIn() && existing().userId == request.auth.uid)
-        || isAdmin()
+        || isStaff()
       );
       allow list: if existing().status == 'approved'
         || (isSignedIn() && existing().userId == request.auth.uid)
-        || isAdmin();
+        || isStaff();
 
       allow create: if isValidId(reviewId)
         && isSignedIn()
@@ -753,8 +1000,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && isNotBlocked(get(/databases/$(database)/documents/users/$(request.auth.uid)).data)
-        && (isPhoneVerified(get(/databases/$(database)/documents/users/$(request.auth.uid)).data) || isAdmin());
+        && isNotBlocked(get(/databases/$(database)/documents/users/$(request.auth.uid)).data);
 
       allow update: if isValidId(reviewId)
         && isValidReview(incoming(), reviewId)
@@ -763,7 +1009,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          (isStaff() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
           || (
             isSignedIn()
             && existing().userId == request.auth.uid
@@ -787,11 +1033,11 @@ service cloud.firestore {
     }
 
     match /spins/{spinId} {
-      allow get: if isValidId(spinId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow get: if isValidId(spinId) && isSignedIn() && (existing().userId == request.auth.uid || isStaff());
       allow list: if isSignedIn() && (
         existing().userId == request.auth.uid
         || existing().prizeValue > 0
-        || isAdmin()
+        || isStaff()
       );
 
       allow create: if isValidId(spinId)
@@ -800,7 +1046,6 @@ service cloud.firestore {
         && ('configId' in incoming())
         && incoming().configId in ['main', 'mystery_box', 'scratch_card']
         && incoming().userId == request.auth.uid
-        && incoming().rewardStatus in ['pending', 'none']
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && exists(/databases/$(database)/documents/spinConfig/$(incoming().configId))
@@ -808,11 +1053,29 @@ service cloud.firestore {
         && incoming().cost == get(/databases/$(database)/documents/spinConfig/$(incoming().configId)).data.spinCost
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
         && isNotBlocked(get(/databases/$(database)/documents/users/$(request.auth.uid)).data)
-        && (isPhoneVerified(get(/databases/$(database)/documents/users/$(request.auth.uid)).data) || isAdmin())
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance >= incoming().cost
-        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance
-           == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance - incoming().cost
-        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.updatedAt == request.time;
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.updatedAt == request.time
+        && (
+          (
+            incoming().rewardStatus in ['pending', 'none']
+            && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance
+               == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance - incoming().cost
+          )
+          ||
+          (
+            incoming().rewardStatus == 'credited'
+            && incoming().prizeValue > 0
+            && exists(/databases/$(database)/documents/giveawayVault/shared)
+            && get(/databases/$(database)/documents/giveawayVault/shared).data.enabled == true
+            && get(/databases/$(database)/documents/giveawayVault/shared).data.balance >= incoming().prizeValue
+            && incoming().prizeValue <= get(/databases/$(database)/documents/giveawayVault/shared).data.maxSinglePrize
+            && getAfter(/databases/$(database)/documents/giveawayVault/shared).data.balance
+               == get(/databases/$(database)/documents/giveawayVault/shared).data.balance - incoming().prizeValue
+            && getAfter(/databases/$(database)/documents/giveawayVault/shared).data.updatedAt == request.time
+            && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance
+               == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance - incoming().cost + incoming().prizeValue
+          )
+        );
 
       allow update: if isValidId(spinId)
         && isAdmin()
@@ -829,11 +1092,188 @@ service cloud.firestore {
       allow delete: if isValidId(spinId) && isAdmin();
     }
 
-    // Server-ingested SMS Inbox: Admin read-only; all writes occur strictly via server Admin SDK
+    // Server-ingested SMS Inbox: Admin read/delete; create & update occur strictly via server Admin SDK
     match /smsInbox/{smsId} {
       allow get: if isValidId(smsId) && isAdmin();
       allow list: if isAdmin();
+      allow create, update: if false;
+      allow delete: if isValidId(smsId) && isAdmin();
+    }
+
+    // Server-managed Giveaway Prize Pools (70% pool / 30% locked profit): Admin read-only; writes strictly via server Admin SDK
+    match /prizePools/{poolId} {
+      allow get: if poolId in ['main', 'mystery_box', 'scratch_card', 'shared'] && isAdmin();
+      allow list: if isAdmin();
       allow create, update, delete: if false;
+    }
+
+    // Admin Pre-Funded Giveaway Prize Vault: Instant atomic wallet payouts capped strictly to pre-funded balance
+    match /giveawayVault/{vaultId} {
+      allow get: if vaultId == 'shared' && isSignedIn();
+      allow create: if vaultId == 'shared'
+        && isAdmin()
+        && isValidGiveawayVault(incoming(), vaultId)
+        && incoming().updatedAt == request.time;
+      allow update: if vaultId == 'shared'
+        && isValidGiveawayVault(incoming(), vaultId)
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isSignedIn()
+            && isValidVaultPayout(existing(), incoming())
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Dynamic Tutorial Videos: publicly readable, staff can create/edit, only owner can delete
+    match /tutorials/{videoId} {
+      allow get: if isValidId(videoId);
+      allow list: if existing().sortOrder >= 0;
+
+      allow create, update: if isValidId(videoId)
+        && isStaff()
+        && isValidTutorialVideo(incoming(), videoId)
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isValidId(videoId) && isAdmin();
+    }
+
+    // Sub-Admin access records: owner manages all; sub-admin may read only own active flag
+    match /subAdmins/{subAdminId} {
+      allow get: if isValidEmailKey(subAdminId) && (
+        isAdmin()
+        || (
+          request.auth != null
+          && request.auth.token.email_verified == true
+          && ('email' in request.auth.token)
+          && request.auth.token.email.lower() == subAdminId
+        )
+      );
+      allow list: if isAdmin();
+      allow create, update: if isValidEmailKey(subAdminId)
+        && isAdmin()
+        && isValidSubAdminRecord(incoming(), subAdminId)
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidEmailKey(subAdminId) && isAdmin();
+    }
+
+    // Append-only Admin & Sub-Admin Audit Logs: staff can write own entry; strictly owner can read/delete
+    match /adminLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId)
+        && isStaff()
+        && isValidAdminAuditLog(incoming(), logId)
+        && incoming().actorEmail == request.auth.token.email.lower()
+        && incoming().actorRole == (isAdmin() ? 'owner' : 'sub_admin')
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(logId) && isAdmin();
+    }
+
+    // --- Live Support Messaging Validators ---
+    function isValidSupportThread(data, threadId) {
+      return data.keys().hasAll(['id', 'userId', 'userName', 'userEmail', 'lastMessageText', 'lastMessageSender', 'lastMessageAt', 'unreadByAdmin', 'unreadByUser', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'userName', 'userEmail', 'userPhone', 'lastMessageText', 'lastMessageSender', 'lastMessageAt', 'unreadByAdmin', 'unreadByUser', 'status', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id == threadId && isValidId(threadId)
+        && data.userId is string && data.userId == threadId
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80
+        && data.userEmail is string && data.userEmail.size() <= 120
+        && (!('userPhone' in data) || (data.userPhone is string && data.userPhone.size() <= 20))
+        && data.lastMessageText is string && data.lastMessageText.size() >= 1 && data.lastMessageText.size() <= 180
+        && data.lastMessageSender in ['user', 'admin']
+        && data.lastMessageAt is timestamp
+        && data.unreadByAdmin is int && data.unreadByAdmin >= 0 && data.unreadByAdmin <= 10000
+        && data.unreadByUser is int && data.unreadByUser >= 0 && data.unreadByUser <= 10000
+        && data.status in ['open', 'resolved']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupportMessage(data, threadId, msgId) {
+      return data.keys().hasAll(['id', 'threadId', 'senderId', 'senderRole', 'senderName', 'text', 'createdAt'])
+        && data.keys().hasOnly(['id', 'threadId', 'senderId', 'senderRole', 'senderName', 'text', 'createdAt'])
+        && data.id is string && data.id == msgId && isValidId(msgId)
+        && data.threadId is string && data.threadId == threadId && isValidId(threadId)
+        && data.senderId is string && data.senderId == request.auth.uid
+        && data.senderRole in ['user', 'admin']
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    // Live Customer <-> Admin Support Chat Threads (strictly private per customer; staff can manage inbox)
+    match /supportThreads/{threadId} {
+      allow get: if isValidId(threadId) && (isOwner(threadId) || isStaff());
+      allow list: if isStaff();
+
+      allow create: if isValidId(threadId)
+        && isOwner(threadId)
+        && isValidSupportThread(incoming(), threadId)
+        && incoming().lastMessageSender == 'user'
+        && incoming().unreadByAdmin == 1
+        && incoming().unreadByUser == 0
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().lastMessageAt == request.time;
+
+      allow update: if isValidId(threadId)
+        && isValidSupportThread(incoming(), threadId)
+        && incoming().updatedAt == request.time
+        && incoming().createdAt == existing().createdAt
+        && incoming().userId == existing().userId
+        && incoming().id == existing().id
+        && (
+          (
+            isOwner(threadId)
+            && (
+              (
+                incoming().lastMessageSender == 'user'
+                && incoming().unreadByAdmin == existing().unreadByAdmin + 1
+                && incoming().unreadByUser == existing().unreadByUser
+                && incoming().status == 'open'
+                && incoming().lastMessageAt == request.time
+              )
+              || (
+                incoming().unreadByUser == 0
+                && incoming().diff(existing()).affectedKeys().hasOnly(['unreadByUser', 'updatedAt'])
+              )
+            )
+          )
+          || (
+            isStaff()
+            && (
+              (
+                incoming().lastMessageSender == 'admin'
+                && incoming().unreadByAdmin == 0
+                && incoming().unreadByUser == existing().unreadByUser + 1
+                && incoming().lastMessageAt == request.time
+                && incoming().diff(existing()).affectedKeys().hasOnly(['lastMessageText', 'lastMessageSender', 'lastMessageAt', 'unreadByAdmin', 'unreadByUser', 'updatedAt'])
+              )
+              || incoming().diff(existing()).affectedKeys().hasOnly(['unreadByAdmin', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            )
+          )
+        );
+
+      allow delete: if isValidId(threadId) && isAdmin();
+
+      match /messages/{msgId} {
+        allow get, list: if isValidId(threadId) && (isOwner(threadId) || isStaff());
+        allow create: if isValidId(threadId)
+          && isValidId(msgId)
+          && isValidSupportMessage(incoming(), threadId, msgId)
+          && (
+            (isOwner(threadId) && incoming().senderRole == 'user')
+            || (isStaff() && incoming().senderRole == 'admin')
+          );
+        allow update: if false;
+        allow delete: if isValidId(threadId) && isValidId(msgId) && isAdmin();
+      }
     }
   }
 }

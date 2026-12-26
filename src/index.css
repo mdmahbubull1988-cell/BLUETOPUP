@@ -15,6 +15,7 @@
     scroll-behavior: smooth;
     -webkit-tap-highlight-color: transparent;
     overflow-x: clip;
+    overscroll-behavior-y: contain;
   }
 
   body {
@@ -22,6 +23,14 @@
     color: var(--navy-ink);
     overflow-x: clip;
     width: 100%;
+    overscroll-behavior-y: contain;
+    touch-action: pan-y;
+  }
+
+  button,
+  a,
+  [role='button'] {
+    touch-action: manipulation;
   }
 }
 
@@ -274,6 +283,113 @@
   animation-play-state: paused;
 }
 
+@keyframes mobile-sheen-soft {
+  0% {
+    transform: translate3d(-130%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.48;
+  }
+  50% {
+    transform: translate3d(240%, 0, 0) skewX(-18deg);
+    opacity: 0.08;
+  }
+  100% {
+    transform: translate3d(240%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+@keyframes mobile-section-reveal {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes drop-slot-breathe {
+  0%,
+  100% {
+    box-shadow: 0 0 0 2px rgba(20, 114, 214, 0.55), 0 8px 22px rgba(20, 114, 214, 0.16);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(30, 136, 229, 0.8), 0 12px 26px rgba(20, 114, 214, 0.24);
+  }
+}
+
+@keyframes touch-ripple-expand {
+  0% {
+    transform: translate(-50%, -50%) scale(0.15);
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.4);
+    opacity: 0;
+  }
+}
+
+.touch-press {
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms ease,
+    border-color 180ms ease,
+    background-color 180ms ease;
+  will-change: transform;
+}
+
+.touch-press:active {
+  transform: scale3d(0.96, 0.96, 1);
+}
+
+.light-sheen-btn {
+  position: relative;
+  overflow: hidden;
+}
+
+.light-sheen-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.42) 50%,
+    transparent 100%
+  );
+  pointer-events: none;
+  animation: mobile-sheen-soft 3.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.section-reveal {
+  animation: mobile-section-reveal 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.drop-slot-pulse {
+  animation: drop-slot-breathe 0.95s ease-in-out infinite;
+}
+
+.touch-ripple-spot {
+  position: absolute;
+  width: 110px;
+  height: 110px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.8) 0%, rgba(140, 192, 242, 0.35) 50%, transparent 72%);
+  pointer-events: none;
+  animation: touch-ripple-expand 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.drag-pill-shadow {
+  box-shadow: 0 18px 34px rgba(11, 42, 74, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .notice-marquee-track {
     animation-duration: 28s;
@@ -288,8 +404,15 @@
   .giveaway-bulb,
   .giveaway-bulb-fast,
   .giveaway-float-slow,
-  .giveaway-ticker-track {
+  .giveaway-ticker-track,
+  .light-sheen-btn::after,
+  .section-reveal,
+  .drop-slot-pulse,
+  .touch-ripple-spot {
     animation: none;
+  }
+  .touch-press:active {
+    transform: none;
   }
 }
 

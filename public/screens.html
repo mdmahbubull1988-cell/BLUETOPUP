@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="bn">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>BlueTopUp — ১২টি মোবাইল স্ক্রিনশট গ্যালারি</title>
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Bengali", sans-serif;
+        background: #f5faff;
+        color: #0b2a4a;
+        padding: 16px;
+        line-height: 1.5;
+      }
+      .container { max-width: 1120px; margin: 0 auto; }
+      .header {
+        background: linear-gradient(135deg, #0b2a4a, #1472d6);
+        color: #fff;
+        border-radius: 20px;
+        padding: 20px;
+        margin-bottom: 20px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .header h1 { font-size: 20px; font-weight: 800; }
+      .header p { font-size: 13px; color: #dbeafe; margin-top: 4px; }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        min-height: 40px;
+        padding: 0 14px;
+        border-radius: 12px;
+        font-size: 13px;
+        font-weight: 700;
+        text-decoration: none;
+        cursor: pointer;
+        border: none;
+        transition: opacity 0.15s ease;
+      }
+      .btn:hover { opacity: 0.92; }
+      .btn-primary { background: #1472d6; color: #fff; }
+      .btn-white { background: #fff; color: #0b2a4a; }
+      .btn-outline { background: #eef6fe; color: #1472d6; border: 1px solid #cfe3f9; }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+        gap: 16px;
+      }
+      .card {
+        background: #fff;
+        border: 1px solid #d9e8f7;
+        border-radius: 18px;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+      }
+      .card img {
+        width: 100%;
+        aspect-ratio: 9 / 16;
+        object-fit: cover;
+        display: block;
+        background: #eaf3fe;
+      }
+      .card-body {
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        flex: 1;
+      }
+      .card-title { font-size: 14px; font-weight: 800; color: #0b2a4a; }
+      .card-desc { font-size: 12px; color: #526a84; flex: 1; }
+      .card-actions { display: flex; gap: 8px; }
+      .card-actions a { flex: 1; }
+      .toast {
+        position: fixed;
+        bottom: 20px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: #0b2a4a;
+        color: #fff;
+        padding: 10px 18px;
+        border-radius: 12px;
+        font-size: 13px;
+        font-weight: 700;
+        display: none;
+        z-index: 50;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <div class="header">
+        <div>
+          <h1>BlueTopUp — ১২টি মোবাইল স্ক্রিনশট</h1>
+          <p>প্রতিটি ছবির নিচে "ডাউনলোড করুন" বাটনে ট্যাপ করে সেভ করুন এবং Claude-এ অ্যাটাচ করুন।</p>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button id="copyPromptBtn" class="btn btn-white" type="button">Claude প্রম্পট কপি করুন</button>
+          <a href="/" class="btn btn-outline">স্টোরে ফিরে যান</a>
+        </div>
+      </div>
+
+      <div class="grid" id="gallery"></div>
+    </div>
+
+    <div class="toast" id="toast">কপি হয়েছে!</div>
+
+    <script>
+      const screens = [
+        { file: '01-home.jpg', title: '১. Home Screen', desc: 'হিরো ব্যানার, নোটিশ, Giveaway Arena ও বটম নেভিগেশন' },
+        { file: '02-topup-uid-check.jpg', title: '২. Free Fire Top-Up ও UID চেক', desc: 'লগইন ছাড়াই লাইভ UID যাচাই ও প্যাকেজ লিস্ট' },
+        { file: '03-login-1click-google.jpg', title: '৩. ১-ক্লিক Google লগইন শিট', desc: 'কোনো ফর্ম ছাড়াই ১ ক্লিকে রেজিস্টার/লগইন' },
+        { file: '04-google-account-picker.jpg', title: '৪. Google Account Picker', desc: 'Gmail সিলেক্ট করার পপআপ স্ক্রিন' },
+        { file: '05-login-success-home.jpg', title: '৫. লগইন সফল (Home)', desc: 'স্বাগতম মেসেজ ও ওয়ালেটসহ হোম স্ক্রিন' },
+        { file: '06-email-password-login.jpg', title: '৬. Email & Password (ঐচ্ছিক)', desc: 'আগের ইমেইল/পাসওয়ার্ড লগইন ফর্ম' },
+        { file: '07-addmoney-wallet.jpg', title: '৭. Add Money ও ওয়ালেট', desc: 'bKash/Nagad/Rocket কপি ও TrxID সাবমিট' },
+        { file: '08-giveaway-lucky-spin.jpg', title: '৮. Lucky Spin গিভঅ্যাওয়ে', desc: '৳5 স্পিন, ফ্রি ডেমো ও লাইভ উইনার' },
+        { file: '09-mystery-box-scratch.jpg', title: '৯. Mystery Box ও Scratch Card', desc: 'বক্স ওপেন ও স্ক্র্যাচ কার্ড জ্যাকপট' },
+        { file: '10-history-orders.jpg', title: '১০. Orders ও History', desc: 'Completed/Pending অর্ডার ও ১০ মিনিট গ্যারান্টি' },
+        { file: '11-tutorial-videos.jpg', title: '১১. Tutorial Videos', desc: 'লগইন, ডিপোজিট ও টপ-আপ গাইড ভিডিও' },
+        { file: '12-account-profile.jpg', title: '১২. Account Profile', desc: 'ব্যালেন্স, হোল্ড, মোট অর্ডার ও মেনু' },
+      ];
+
+      const gallery = document.getElementById('gallery');
+      screens.forEach((s) => {
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.innerHTML = `
+          <a href="/screens/${s.file}" target="_blank" rel="noopener">
+            <img src="/screens/${s.file}" alt="${s.title}" loading="lazy" />
+          </a>
+          <div class="card-body">
+            <div class="card-title">${s.title}</div>
+            <div class="card-desc">${s.desc}</div>
+            <div class="card-actions">
+              <a class="btn btn-primary" href="/screens/${s.file}" download="bluetopup-${s.file}">ডাউনলোড JPG</a>
+            </div>
+          </div>
+        `;
+        gallery.appendChild(card);
+      });
+
+      const claudePrompt = `Using the attached 12 mobile UI reference images of "BlueTopUp", create a crystal-clear vertical 9:16 mobile tutorial video (30-35 seconds) teaching new Bangladeshi customers how effortless it is to Login and Register on BlueTopUp, and showcasing the full app.
+
+Brand & Visual Design:
+- Name: BlueTopUp
+- Colors: Royal Blue #1472D6, Deep Navy #0B2A4A, Ice Blue #F5FAFF, White #FFFFFF, Border #D9E8F7, Success Green #0F8A4D, Gold #F59E0B
+- Exact bottom nav: Home, Tutorial, center blue "+" (Add Money), History, Account
+- Use clean, accurately spelled Bengali text (ignore any tiny typos inside the reference images).
+
+Scenes:
+1. Intro (0-4s): Home Screen (01-home.jpg) — highlight blue "লগ ইন" button.
+2. 1-Click Sheet (4-8s): Login sheet slides up (03-login-1click-google.jpg) — "১ ক্লিকে অ্যাকাউন্ট চালু করুন".
+3. Google Account Picker (8-14s): Tap Gmail (04-google-account-picker.jpg) → instant login success toast (05-login-success-home.jpg).
+4. Optional Email/Password (14-19s): Expanded sheet (06-email-password-login.jpg).
+5. Key Features Montage (19-30s): Free Fire UID Check (02), Add Money bKash/Nagad/Rocket (07), Lucky Spin (08), Mystery Box & Scratch Card (09), History (10), Tutorials (11), Account (12).
+6. Outro (30-34s): BlueTopUp logo + "আজই ১ ক্লিকে যুক্ত হোন!"`;
+
+      document.getElementById('copyPromptBtn').addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(claudePrompt);
+        } catch (e) {}
+        const toast = document.getElementById('toast');
+        toast.style.display = 'block';
+        setTimeout(() => { toast.style.display = 'none'; }, 2200);
+      });
+    </script>
+  </body>
+</html>

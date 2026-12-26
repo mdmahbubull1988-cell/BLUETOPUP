@@ -47,21 +47,39 @@ export const GameTileArt: React.FC<{
   size?: 'sm' | 'md';
 }> = ({ shortCode, from, to, imageUrl, size = 'md' }) => {
   const [imgFailed, setImgFailed] = React.useState(false);
+  const [loaded, setLoaded] = React.useState(false);
+  const imgRef = React.useRef<HTMLImageElement | null>(null);
   const gradId = `game-grad-${shortCode}-${size}`;
 
   React.useEffect(() => {
     setImgFailed(false);
+    const el = imgRef.current;
+    setLoaded(Boolean(el && el.complete && el.naturalWidth > 0));
   }, [imageUrl]);
 
   if (imageUrl && !imgFailed) {
     return (
-      <img
-        src={imageUrl}
-        alt={shortCode}
-        referrerPolicy="no-referrer"
-        onError={() => setImgFailed(true)}
-        className="w-full h-full object-cover block"
-      />
+      <div className="relative w-full h-full overflow-hidden bg-[#E8F2FC]">
+        {!loaded && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-br from-[#EAF3FD] via-[#F4F9FF] to-[#E1EEFC] animate-pulse"
+          />
+        )}
+        <img
+          ref={imgRef}
+          src={imageUrl}
+          alt={shortCode}
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onLoad={() => setLoaded(true)}
+          onError={() => setImgFailed(true)}
+          className={`w-full h-full object-cover block transition-opacity duration-200 ${
+            loaded ? 'opacity-100' : 'opacity-0'
+          }`}
+        />
+      </div>
     );
   }
 

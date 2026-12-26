@@ -33,6 +33,8 @@ export interface UserProfile {
   uid: string;
   displayName: string;
   email: string;
+  photoUrl?: string;
+  authMethod?: 'google' | 'phone' | 'email';
   phoneNumber?: string;
   phoneVerified?: boolean;
   registrationCompleted?: boolean;
@@ -262,6 +264,7 @@ export interface StoreSettings {
     Nagad?: boolean;
     Rocket?: boolean;
   } | string[];
+  packagesCustomMode?: boolean;
   updatedAt?: unknown;
 }
 
@@ -283,6 +286,16 @@ export interface TutorialGuide {
   gradientFrom: string;
   gradientTo: string;
   steps: string[];
+}
+
+export interface TutorialVideo {
+  id: string;
+  title: string;
+  description: string;
+  videoUrl: string;
+  duration?: string;
+  sortOrder: number;
+  updatedAt?: unknown;
 }
 
 export interface PlayerUidRecord {
@@ -358,4 +371,64 @@ export interface SpinRecord {
   serverSig: string;
   createdAt?: { seconds: number; nanoseconds: number } | Date | null;
   updatedAt?: { seconds: number; nanoseconds: number } | Date | null;
+}
+
+export interface GiveawayVault {
+  id: 'shared';
+  balance: number;
+  totalFunded: number;
+  totalPaidOut: number;
+  maxSinglePrize: number;
+  enabled: boolean;
+  updatedAt?: { seconds: number; nanoseconds: number } | Date | null;
+}
+
+export type AdminRole = 'owner' | 'sub_admin';
+
+export interface SubAdminRecord {
+  id: string;
+  email: string;
+  displayName: string;
+  active: boolean;
+  role: 'sub_admin';
+  addedBy: string;
+  updatedAt?: { seconds: number; nanoseconds: number } | Date | null;
+}
+
+export interface AdminAuditLog {
+  id: string;
+  actorEmail: string;
+  actorRole: AdminRole;
+  action: string;
+  summary: string;
+  targetId: string;
+  createdAt?: { seconds: number; nanoseconds: number } | Date | null;
+}
+
+export type SupportThreadStatus = 'open' | 'resolved';
+
+export interface SupportThread {
+  id: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  userPhone?: string;
+  lastMessageText: string;
+  lastMessageSender: 'user' | 'admin';
+  lastMessageAt?: { seconds: number; nanoseconds: number } | Date | null;
+  unreadByAdmin: number;
+  unreadByUser: number;
+  status: SupportThreadStatus;
+  createdAt?: { seconds: number; nanoseconds: number } | Date | null;
+  updatedAt?: { seconds: number; nanoseconds: number } | Date | null;
+}
+
+export interface SupportMessage {
+  id: string;
+  threadId: string;
+  senderId: string;
+  senderRole: 'user' | 'admin';
+  senderName: string;
+  text: string;
+  createdAt?: { seconds: number; nanoseconds: number } | Date | null;
 }

@@ -6,6 +6,7 @@ import {
   Ban,
   BarChart3,
   Bell,
+  BellRing,
   Check,
   CheckCircle2,
   Clock,
@@ -13,6 +14,7 @@ import {
   Eye,
   Gift,
   LayoutDashboard,
+  LayoutGrid,
   Loader2,
   Lock,
   LogOut,
@@ -27,9 +29,11 @@ import {
   ShieldCheck,
   ShoppingBag,
   Star,
+  Trash2,
   TrendingUp,
   UserCheck,
   Users,
+  Video,
   Volume2,
   VolumeX,
   Wallet,
@@ -40,12 +44,20 @@ import {
   formatTime12h,
   isStoreCurrentlyActive,
 } from '../data/catalog';
+import {
+  formatBdPhoneLocal,
+  getCustomerTierStatus,
+  isPhoneAuthEmail,
+} from '../utils/customerTier';
 import type {
+  AdminAuditLog,
+  AdminRole,
   CatalogGame,
   CatalogPackage,
   CustomerReview,
   DepositStatus,
   GameItem,
+  GiveawayVault,
   HomeBanner,
   OrderStatus,
   PaymentAccount,
@@ -55,7 +67,11 @@ import type {
   SpinConfigId,
   SpinRecord,
   StoreSettings,
+  SubAdminRecord,
+  SupportThread,
+  SupportThreadStatus,
   TopUpOrder,
+  TutorialVideo,
   UserProfile,
   WalletDeposit,
   WalletWithdrawal,
@@ -63,9 +79,16 @@ import type {
 import { AdminAdsPanel } from './AdminAdsPanel';
 import { AdminAutoDepositSettingsCard } from './AdminAutoDepositSettingsCard';
 import { AdminCatalogManager } from './AdminCatalogManager';
+import {
+  AdminHomepageLayoutPanel,
+  type HomepageLayoutSavePayload,
+} from './AdminHomepageLayoutPanel';
+import { AdminMessagesPanel } from './AdminMessagesPanel';
 import { AdminPaymentAccountsPanel } from './AdminPaymentAccountsPanel';
 import { AdminProductsPanel } from './AdminProductsPanel';
+import { useBackHandler } from '../utils/mobileBackHandler';
 import { AdminReportsPanel } from './AdminReportsPanel';
+import { QuickSmsAutoMatchCard } from './QuickSmsAutoMatchCard';
 import { AdminReviewsPanel } from './AdminReviewsPanel';
 import { AdminSmsInboxPanel } from './AdminSmsInboxPanel';
 import {
@@ -73,8 +96,24 @@ import {
   type SmsPaymentRecord,
 } from './AdminSmsAutoMatchPanel';
 import { AdminSpinPanel } from './AdminSpinPanel';
+import { AdminSubAdminsPanel } from './AdminSubAdminsPanel';
+import { AdminTutorialsPanel } from './AdminTutorialsPanel';
 import { BalanceAdjustModal, BlockUserModal } from './AdminUserModals';
 import { PaymentMethodMark } from './GameArtwork';
+import {
+  ADMIN_SOUND_INTERVAL_OPTIONS,
+  ADMIN_SOUND_STYLE_OPTIONS,
+  ADMIN_SOUND_VOLUME_OPTIONS,
+  canShowBrowserNotifications,
+  isAdminAudioUnlocked,
+  loadAdminSoundPrefs,
+  playAdminAlertSound,
+  saveAdminSoundPrefs,
+  sendAdminBrowserNotification,
+  unlockAdminAudio,
+  type AdminAlertKind,
+  type AdminSoundPrefs,
+} from '../utils/adminAlertAudio';
 
 export type AdminSection =
   | 'overview'
@@ -85,9 +124,13 @@ export type AdminSection =
   | 'withdrawals'
   | 'users'
   | 'products'
+  | 'layout'
   | 'spin'
+  | 'tutorials'
+  | 'messages'
   | 'reviews'
   | 'ads'
+  | 'subAdmins'
   | 'settings';
 
 interface AdminNotification {
@@ -102,6 +145,9 @@ interface AdminNotification {
 
 interface AdminViewProps {
   adminEmail: string;
+  adminRole?: AdminRole;
+  subAdmins?: SubAdminRecord[];
+  auditLogs?: AdminAuditLog[];
   settings: StoreSettings;
   packages: CatalogPackage[];
   games: CatalogGame[];
@@ -116,6 +162,9 @@ interface AdminViewProps {
   reviews: CustomerReview[];
   spinConfigs: Record<SpinConfigId, SpinConfig>;
   spins: SpinRecord[];
+  giveawayVault?: GiveawayVault | null;
+  supportThreads?: SupportThread[];
+  tutorialVideos?: TutorialVideo[];
   adminSessionToken: string | null;
   isProcessing: boolean;
   onBackToStorefront: () => void;
@@ -126,17 +175,31 @@ interface AdminViewProps {
     configId: SpinConfigId,
     next: Omit<SpinConfig, 'id' | 'updatedAt'>
   ) => Promise<void>;
+  onUpdateGiveawayVault?: (payload: {
+    action: 'add' | 'withdraw' | 'settings';
+    amount?: number;
+    enabled?: boolean;
+    maxSinglePrize?: number;
+  }) => Promise<void>;
   onFulfillSpinReward: (spin: SpinRecord, action: 'credit' | 'deliver') => Promise<void>;
+  onFulfillAllPendingSpins?: (pendingSpins: SpinRecord[]) => Promise<void>;
   onConfirmOrder: (order: TopUpOrder) => Promise<void>;
   onCancelOrderRefund: (order: TopUpOrder, reason: string) => Promise<void>;
+  onDeleteOrder?: (order: TopUpOrder) => Promise<void>;
+  onClearOrderHistory?: (orderIds: string[]) => Promise<void>;
   onProcessDeposit: (
     deposit: WalletDeposit,
     approve: boolean,
     options?: { viaSmsAuto?: boolean }
   ) => Promise<boolean | void>;
+  onDeleteDeposit?: (deposit: WalletDeposit) => Promise<void>;
+  onClearDepositHistory?: (depositIds: string[]) => Promise<void>;
   onProcessWithdrawal: (withdrawal: WalletWithdrawal, approve: boolean) => Promise<void>;
+  onDeleteWithdrawal?: (withdrawal: WalletWithdrawal) => Promise<void>;
+  onClearWithdrawalHistory?: (withdrawalIds: string[]) => Promise<void>;
   onSavePackage: (pkg: Omit<CatalogPackage, 'updatedAt'>) => Promise<void>;
   onDeletePackage: (packageId: string) => Promise<void>;
+  onDeleteAllPackages?: () => Promise<void>;
   onSeedDefaultPackages: () => Promise<void>;
   onSaveGame: (game: Omit<CatalogGame, 'updatedAt'>) => Promise<void>;
   onDeleteGame: (gameId: string) => Promise<void>;
@@ -144,6 +207,7 @@ interface AdminViewProps {
   onSaveBanner: (banner: Omit<HomeBanner, 'updatedAt'>) => Promise<void>;
   onDeleteBanner: (bannerId: string) => Promise<void>;
   onSeedDefaultBanners: () => Promise<void>;
+  onSaveHomepageLayout?: (payload: HomepageLayoutSavePayload) => Promise<void>;
   onSavePaymentAccount: (account: Omit<PaymentAccount, 'updatedAt'>) => Promise<void>;
   onBatchSavePaymentAccounts: (
     accounts: Array<Omit<PaymentAccount, 'updatedAt'>>
@@ -163,6 +227,29 @@ interface AdminViewProps {
   ) => Promise<void>;
   onUpdateReviewStatus: (review: CustomerReview, status: ReviewStatus) => Promise<void>;
   onDeleteReview: (reviewId: string) => Promise<void>;
+  onClearReviews?: (reviewIds: string[]) => Promise<void>;
+  onDeleteSpin?: (spinId: string) => Promise<void>;
+  onClearSpins?: (spinIds: string[]) => Promise<void>;
+  onDeleteSms?: (smsId: string) => Promise<void>;
+  onClearSms?: (smsIds: string[]) => Promise<void>;
+  onSaveTutorialVideo?: (video: Omit<TutorialVideo, 'updatedAt'>) => Promise<void>;
+  onDeleteTutorialVideo?: (videoId: string) => Promise<void>;
+  onSaveSubAdmin?: (payload: {
+    email: string;
+    displayName: string;
+    active: boolean;
+  }) => Promise<void>;
+  onDeleteSubAdmin?: (email: string) => Promise<void>;
+  onClearAuditLogs?: (logIds: string[]) => Promise<void>;
+  onSendSupportReply?: (
+    threadId: string,
+    text: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  onMarkSupportThreadRead?: (threadId: string) => Promise<void>;
+  onUpdateSupportThreadStatus?: (
+    threadId: string,
+    status: SupportThreadStatus
+  ) => Promise<void>;
 }
 
 const PRESET_REJECT_REASONS = [
@@ -192,32 +279,14 @@ function formatDateTime(ts: unknown): string {
 }
 
 function playNotificationChime() {
-  try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
-
-    const osc1 = ctx.createOscillator();
-    const gain1 = ctx.createGain();
-    osc1.type = 'sine';
-    osc1.frequency.setValueAtTime(660, now);
-    osc1.frequency.setValueAtTime(880, now + 0.14);
-    gain1.gain.setValueAtTime(0.12, now);
-    gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
-    osc1.connect(gain1);
-    gain1.connect(ctx.destination);
-    osc1.start(now);
-    osc1.stop(now + 0.45);
-  } catch {
-    // Ignore autoplay restriction
-  }
+  playAdminAlertSound('order');
 }
 
 export const AdminView: React.FC<AdminViewProps> = ({
   adminEmail,
+  adminRole = 'owner',
+  subAdmins = [],
+  auditLogs = [],
   settings,
   packages,
   games,
@@ -232,6 +301,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
   reviews,
   spinConfigs,
   spins,
+  giveawayVault,
+  tutorialVideos = [],
   adminSessionToken,
   isProcessing,
   onBackToStorefront,
@@ -239,13 +310,22 @@ export const AdminView: React.FC<AdminViewProps> = ({
   onSignOut,
   onSaveSettings,
   onSaveSpinConfig,
+  onUpdateGiveawayVault,
   onFulfillSpinReward,
+  onFulfillAllPendingSpins,
   onConfirmOrder,
   onCancelOrderRefund,
+  onDeleteOrder,
+  onClearOrderHistory,
   onProcessDeposit,
+  onDeleteDeposit,
+  onClearDepositHistory,
   onProcessWithdrawal,
+  onDeleteWithdrawal,
+  onClearWithdrawalHistory,
   onSavePackage,
   onDeletePackage,
+  onDeleteAllPackages,
   onSeedDefaultPackages,
   onSaveGame,
   onDeleteGame,
@@ -253,6 +333,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   onSaveBanner,
   onDeleteBanner,
   onSeedDefaultBanners,
+  onSaveHomepageLayout,
   onSavePaymentAccount,
   onBatchSavePaymentAccounts,
   onDeletePaymentAccount,
@@ -261,14 +342,56 @@ export const AdminView: React.FC<AdminViewProps> = ({
   onToggleUserBlock,
   onUpdateReviewStatus,
   onDeleteReview,
+  onClearReviews,
+  onDeleteSpin,
+  onClearSpins,
+  onDeleteSms,
+  onClearSms,
+  onSaveTutorialVideo,
+  onDeleteTutorialVideo,
+  onSaveSubAdmin,
+  onDeleteSubAdmin,
+  onClearAuditLogs,
+  supportThreads = [],
+  onSendSupportReply,
+  onMarkSupportThreadRead,
+  onUpdateSupportThreadStatus,
 }) => {
-  const [section, setSection] = useState<AdminSection>('overview');
+  const isSubAdmin = adminRole === 'sub_admin';
+  const [section, setSection] = useState<AdminSection>(isSubAdmin ? 'orders' : 'overview');
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
-  const [productSubTab, setProductSubTab] = useState<'packages' | 'catalog'>('packages');
+  const [productSubTab, setProductSubTab] = useState<'packages' | 'catalog' | 'layout'>('packages');
   const [adsSubTab, setAdsSubTab] = useState<'ads' | 'banners'>('ads');
   const [settingsSubTab, setSettingsSubTab] = useState<'numbers' | 'store'>('numbers');
-  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [soundPrefs, setSoundPrefs] = useState<AdminSoundPrefs>(() =>
+    loadAdminSoundPrefs()
+  );
+  const soundEnabled = soundPrefs.enabled;
+  const setSoundEnabled = (val: boolean | ((prev: boolean) => boolean)) => {
+    setSoundPrefs((prev) => ({
+      ...prev,
+      enabled: typeof val === 'function' ? val(prev.enabled) : val,
+    }));
+  };
+  const [soundMenuOpen, setSoundMenuOpen] = useState(false);
+  const [audioUnlocked, setAudioUnlocked] = useState<boolean>(() => isAdminAudioUnlocked());
+  const [snoozedUntilMs, setSnoozedUntilMs] = useState<number>(0);
+  const [notifPermission, setNotifPermission] = useState<NotificationPermission | 'unsupported'>(
+    () => (canShowBrowserNotifications() ? Notification.permission : 'unsupported')
+  );
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // Inline delete confirmation modal state (no window.confirm)
+  const [deleteConfirm, setDeleteConfirm] = useState<
+    | {
+        title: string;
+        description: string;
+        warning?: string;
+        confirmLabel: string;
+        onConfirm: () => Promise<void>;
+      }
+    | null
+  >(null);
 
   // Live Notification Center
   const [notifications, setNotifications] = useState<AdminNotification[]>([]);
@@ -301,6 +424,45 @@ export const AdminView: React.FC<AdminViewProps> = ({
   // Reject order modal state
   const [rejectingOrder, setRejectingOrder] = useState<TopUpOrder | null>(null);
   const [rejectReason, setRejectReason] = useState(PRESET_REJECT_REASONS[0]);
+
+  // Track inner Admin section history so Android Back steps cleanly between sections
+  const homeSection: AdminSection = isSubAdmin ? 'orders' : 'overview';
+  const sectionHistoryRef = useRef<AdminSection[]>([]);
+  const prevSectionRef = useRef<AdminSection>(section);
+  const goingBackSectionRef = useRef(false);
+
+  useEffect(() => {
+    const prev = prevSectionRef.current;
+    if (prev !== section) {
+      if (goingBackSectionRef.current) {
+        goingBackSectionRef.current = false;
+      } else if (section === homeSection) {
+        sectionHistoryRef.current = [];
+      } else if (sectionHistoryRef.current[sectionHistoryRef.current.length - 1] !== prev) {
+        sectionHistoryRef.current.push(prev);
+        if (sectionHistoryRef.current.length > 15) sectionHistoryRef.current.shift();
+      }
+      prevSectionRef.current = section;
+    }
+  }, [section, homeSection]);
+
+  useBackHandler(Boolean(deleteConfirm), () => setDeleteConfirm(null), 65);
+  useBackHandler(Boolean(rejectingOrder), () => setRejectingOrder(null), 60);
+  useBackHandler(Boolean(blockingUser), () => setBlockingUser(null), 60);
+  useBackHandler(Boolean(adjustingUser), () => setAdjustingUser(null), 60);
+  useBackHandler(soundMenuOpen, () => setSoundMenuOpen(false), 55);
+  useBackHandler(mobileDrawerOpen, () => setMobileDrawerOpen(false), 50);
+  useBackHandler(Boolean(selectedOrder), () => setSelectedOrder(null), 45);
+  useBackHandler(
+    section !== homeSection,
+    () => {
+      goingBackSectionRef.current = true;
+      const prev = sectionHistoryRef.current.pop();
+      setSection(prev || homeSection);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    20
+  );
 
   // Settings form state
   const [activeStart, setActiveStart] = useState(settings.activeStart);
@@ -370,17 +532,63 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const seenWithdrawalsRef = useRef<Set<string> | null>(null);
   const seenUsersMapRef = useRef<Map<string, number> | null>(null);
 
-  const pushAdminNotification = (item: Omit<AdminNotification, 'read'>) => {
+  const seenSpinsRef = useRef<Set<string> | null>(null);
+  const seenMsgMapRef = useRef<Map<string, number> | null>(null);
+
+  const pushAdminNotification = (
+    item: Omit<AdminNotification, 'read'>,
+    alertKind?: AdminAlertKind
+  ) => {
     const fullItem: AdminNotification = { ...item, read: false };
     setNotifications((prev) => [fullItem, ...prev].slice(0, 30));
     setLiveAlertBanner(fullItem);
-    if (soundEnabled) {
-      playNotificationChime();
+    if (soundPrefs.enabled && Date.now() >= snoozedUntilMs) {
+      const resolvedKind: AdminAlertKind =
+        alertKind ??
+        (item.section === 'deposits'
+          ? 'deposit'
+          : item.section === 'withdrawals'
+          ? 'withdraw'
+          : item.section === 'users'
+          ? 'login'
+          : item.section === 'spin'
+          ? 'spin'
+          : 'order');
+      const played = playAdminAlertSound(resolvedKind, {
+        style: soundPrefs.style,
+        volume: soundPrefs.volume,
+      });
+      if (played) setAudioUnlocked(true);
     }
+    sendAdminBrowserNotification(item.title, item.subtitle);
     window.setTimeout(() => {
       setLiveAlertBanner((curr) => (curr?.id === fullItem.id ? null : curr));
-    }, 5500);
+    }, 6500);
   };
+
+  // Persist sound preferences (enabled, ringtone style, volume, repeat interval)
+  useEffect(() => {
+    saveAdminSoundPrefs(soundPrefs);
+  }, [soundPrefs]);
+
+  // Unlock Web Audio on first click/tap/keypress on mobile Safari & Android Chrome
+  useEffect(() => {
+    if (audioUnlocked) return;
+    const handleUnlock = async () => {
+      const ok = await unlockAdminAudio();
+      if (ok) {
+        setAudioUnlocked(true);
+        window.removeEventListener('pointerdown', handleUnlock);
+        window.removeEventListener('keydown', handleUnlock);
+      }
+    };
+    window.addEventListener('pointerdown', handleUnlock, { passive: true });
+    window.addEventListener('keydown', handleUnlock, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', handleUnlock);
+      window.removeEventListener('keydown', handleUnlock);
+    };
+  }, [audioUnlocked]);
 
   useEffect(() => {
     if (seenOrdersRef.current === null) {
@@ -478,13 +686,129 @@ export const AdminView: React.FC<AdminViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [users]);
 
+  // Watch for new pending giveaway/spin winners
+  useEffect(() => {
+    if (seenSpinsRef.current === null) {
+      seenSpinsRef.current = new Set(spins.map((s) => s.id));
+      return;
+    }
+    for (const s of spins) {
+      if (!seenSpinsRef.current.has(s.id)) {
+        seenSpinsRef.current.add(s.id);
+        if (s.prizeValue > 0 && s.rewardStatus === 'pending') {
+          pushAdminNotification(
+            {
+              id: `n_spin_${s.id}`,
+              title: `নতুন গিভঅ্যাওয়ে জয়ী: ${s.prizeLabel}`,
+              subtitle: `${s.userName} · পুরস্কার: ৳${s.prizeValue}`,
+              section: 'spin',
+              timeMs: Date.now(),
+            },
+            'spin'
+          );
+        }
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spins]);
+
+  // Watch for new unread customer live chat messages & play loud message alert
+  useEffect(() => {
+    if (seenMsgMapRef.current === null) {
+      const m = new Map<string, number>();
+      for (const t of supportThreads) {
+        m.set(t.id, toMillis(t.lastMessageAt) || toMillis(t.updatedAt));
+      }
+      seenMsgMapRef.current = m;
+      return;
+    }
+    for (const t of supportThreads) {
+      const prevTs = seenMsgMapRef.current.get(t.id) ?? 0;
+      const nextTs = toMillis(t.lastMessageAt) || toMillis(t.updatedAt);
+      if (nextTs > prevTs) {
+        seenMsgMapRef.current.set(t.id, nextTs);
+        if (t.lastMessageSender === 'user' && (t.unreadByAdmin || 0) > 0) {
+          pushAdminNotification(
+            {
+              id: `n_msg_${t.id}_${nextTs}`,
+              title: `নতুন মেসেজ: ${t.userName}`,
+              subtitle: t.lastMessageText,
+              section: 'messages',
+              timeMs: Date.now(),
+            },
+            'message'
+          );
+        }
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [supportThreads]);
+
   const pendingOrders = orders.filter((o) => o.status === 'pending');
   const pendingWithdrawals = withdrawals.filter((w) => w.status === 'pending');
   const pendingDeposits = deposits.filter((d) => d.status === 'pending');
   const pendingSpinWinners = spins.filter(
     (s) => s.prizeValue > 0 && s.rewardStatus === 'pending'
   );
+  const totalPendingAlerts =
+    pendingOrders.length + pendingDeposits.length + pendingWithdrawals.length;
+  const isSnoozed = snoozedUntilMs > nowMs;
+  const snoozeRemainingSec = isSnoozed ? Math.ceil((snoozedUntilMs - nowMs) / 1000) : 0;
   const unreadCount = notifications.filter((n) => !n.read).length;
+
+  // Repeating loud sound + vibration alarm while pending orders/deposits/withdrawals exist
+  useEffect(() => {
+    const origTitle = 'BlueTopUp Admin';
+    if (totalPendingAlerts > 0) {
+      document.title = `(${totalPendingAlerts} পেন্ডিং!) ${origTitle}`;
+    } else {
+      document.title = origTitle;
+    }
+    return () => {
+      document.title = 'BlueTopUp — Free Fire & Gaming Top-Up';
+    };
+  }, [totalPendingAlerts]);
+
+  useEffect(() => {
+    if (totalPendingAlerts === 0 || !soundPrefs.enabled || snoozedUntilMs > Date.now()) {
+      return;
+    }
+    const tick = () => {
+      if (Date.now() < snoozedUntilMs) return;
+      const played = playAdminAlertSound('urgent', {
+        style: soundPrefs.style,
+        volume: soundPrefs.volume,
+      });
+      if (played) setAudioUnlocked(true);
+    };
+    const timerId = window.setInterval(tick, soundPrefs.repeatMs);
+    return () => window.clearInterval(timerId);
+  }, [totalPendingAlerts, soundPrefs.enabled, soundPrefs.style, soundPrefs.volume, soundPrefs.repeatMs, snoozedUntilMs]);
+
+  const handleTestSoundKind = async (kind: AdminAlertKind, override?: Partial<Pick<AdminSoundPrefs, 'style' | 'volume'>>) => {
+    setSoundEnabled(true);
+    setSnoozedUntilMs(0);
+    const ok = await unlockAdminAudio();
+    setAudioUnlocked(ok);
+    playAdminAlertSound(kind, {
+      style: override?.style ?? soundPrefs.style,
+      volume: override?.volume ?? soundPrefs.volume,
+    });
+  };
+
+  const handleEnableAndTestSound = async () => {
+    await handleTestSoundKind('order');
+  };
+
+  const handleRequestBrowserNotif = async () => {
+    if (!canShowBrowserNotifications()) return;
+    try {
+      const perm = await Notification.requestPermission();
+      setNotifPermission(perm);
+    } catch {
+      // ignore unsupported permission prompt
+    }
+  };
 
   // Today's KPI Calculations
   const startOfToday = new Date();
@@ -656,7 +980,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
     });
   };
 
-  const navItems: Array<{
+  const allNavItems: Array<{
     id: AdminSection;
     label: string;
     icon: React.ReactNode;
@@ -695,11 +1019,24 @@ export const AdminView: React.FC<AdminViewProps> = ({
       badge: users.length,
     },
     { id: 'products', label: 'প্রোডাক্ট, গেম ও ব্যানার', icon: <Package className="w-4 h-4" /> },
+    { id: 'layout', label: 'হোমপেজ সাজান (ডেমো)', icon: <LayoutGrid className="w-4 h-4" /> },
     {
       id: 'spin',
-      label: 'প্রাইজ স্পিন (Giveaway)',
+      label: isSubAdmin ? 'গিভঅ্যাওয়ে বিজয়ী (দেখা)' : 'প্রাইজ স্পিন (Giveaway)',
       icon: <Gift className="w-4 h-4" />,
-      badge: pendingSpinWinners.length,
+      badge: isSubAdmin ? spins.length : pendingSpinWinners.length,
+    },
+    {
+      id: 'messages',
+      label: 'কাস্টমার মেসেজ (লাইভ)',
+      icon: <MessageSquareText className="w-4 h-4" />,
+      badge: supportThreads.filter((t) => (t.unreadByAdmin || 0) > 0).length,
+    },
+    {
+      id: 'tutorials',
+      label: 'টিউটোরিয়াল ভিডিও',
+      icon: <Video className="w-4 h-4" />,
+      badge: tutorialVideos.length,
     },
     {
       id: 'reviews',
@@ -708,8 +1045,31 @@ export const AdminView: React.FC<AdminViewProps> = ({
       badge: reviews.length,
     },
     { id: 'ads', label: 'ব্যানার ও বিজ্ঞাপন (Ads)', icon: <Megaphone className="w-4 h-4" /> },
+    {
+      id: 'subAdmins',
+      label: 'সাব-অ্যাডমিন ও লগ',
+      icon: <ShieldCheck className="w-4 h-4" />,
+      badge: subAdmins.filter((s) => s.active).length,
+    },
     { id: 'settings', label: 'নম্বর, অ্যাপ ও সেটিংস', icon: <Settings className="w-4 h-4" /> },
   ];
+
+  const subAdminAllowedSections: AdminSection[] = [
+    'overview',
+    'orders',
+    'deposits',
+    'messages',
+    'products',
+    'layout',
+    'spin',
+    'tutorials',
+    'reviews',
+    'ads',
+  ];
+
+  const navItems = isSubAdmin
+    ? allNavItems.filter((item) => subAdminAllowedSections.includes(item.id))
+    : allNavItems;
 
   const handleOpenNotification = (n: AdminNotification) => {
     setNotifications((prev) =>
@@ -851,28 +1211,198 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 </span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => setSoundEnabled((v) => !v)}
-                aria-label="Toggle notification sound"
-                className={`min-w-[36px] min-h-[36px] px-2.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
-                  soundEnabled
-                    ? 'bg-white border-[#CFE3F9] text-[#1472D6]'
-                    : 'bg-[#F5FAFF] border-[#D9E8F7] text-[#7E93A9]'
-                }`}
-              >
-                {soundEnabled ? (
-                  <Volume2 className="w-4 h-4" />
-                ) : (
-                  <VolumeX className="w-4 h-4" />
+              {/* Sound Alert Settings Popover */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSoundMenuOpen((o) => !o);
+                    setBellOpen(false);
+                  }}
+                  aria-label="Admin sound alert settings"
+                  title="সাউন্ড ও অ্যালার্ম সেটিংস"
+                  className={`min-w-[36px] min-h-[36px] px-2.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
+                    soundEnabled
+                      ? totalPendingAlerts > 0 && !isSnoozed
+                        ? 'bg-red-50 border-red-300 text-red-600 animate-pulse'
+                        : 'bg-white border-[#CFE3F9] text-[#1472D6]'
+                      : 'bg-[#F5FAFF] border-[#D9E8F7] text-[#7E93A9]'
+                  }`}
+                >
+                  {soundEnabled ? (
+                    <Volume2 className="w-4 h-4" />
+                  ) : (
+                    <VolumeX className="w-4 h-4" />
+                  )}
+                  <span className="hidden md:inline">সাউন্ড</span>
+                </button>
+
+                {soundMenuOpen && (
+                  <div className="absolute right-0 mt-2 w-80 max-w-[92vw] bg-white border border-[#D9E8F7] rounded-2xl shadow-xl overflow-hidden z-50 p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#EEF6FE]">
+                      <div>
+                        <p className="text-xs font-extrabold text-[#0B2A4A]">
+                          অ্যাডমিন সাউন্ড ও অ্যালার্ম
+                        </p>
+                        <p className="text-[10px] text-[#526A84]">
+                          অর্ডার, ডিপোজিট, উইথড্র বা লগইন এলে জোরে বাজবে
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const next = !soundEnabled;
+                          setSoundEnabled(next);
+                          if (next) {
+                            await handleTestSoundKind('order');
+                          }
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                          soundEnabled
+                            ? 'bg-[#0F8A4D] text-white'
+                            : 'bg-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {soundEnabled ? 'চালু' : 'বন্ধ'}
+                      </button>
+                    </div>
+
+                    {/* Ringtone Style Selector */}
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-bold text-[#0B2A4A]">
+                        রিংটোন স্টাইল বেছে নিন
+                      </p>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {ADMIN_SOUND_STYLE_OPTIONS.map((opt) => {
+                          const active = soundPrefs.style === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={async () => {
+                                setSoundPrefs((prev) => ({
+                                  ...prev,
+                                  enabled: true,
+                                  style: opt.id,
+                                }));
+                                await handleTestSoundKind('urgent', {
+                                  style: opt.id,
+                                });
+                              }}
+                              className={`text-left px-2.5 py-2 rounded-xl border text-[11px] transition-colors cursor-pointer ${
+                                active
+                                  ? 'bg-[#EEF6FE] border-[#1472D6] text-[#0B2A4A] font-bold'
+                                  : 'bg-white border-[#D9E8F7] text-[#526A84] hover:bg-[#F5FAFF]'
+                              }`}
+                            >
+                              <p className="leading-tight font-bold">{opt.label}</p>
+                              <p className="text-[10px] opacity-80 leading-tight mt-0.5">
+                                {opt.desc}
+                              </p>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Volume Level Selector */}
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-bold text-[#0B2A4A]">
+                        সাউন্ডের জোর (ভলিউম)
+                      </p>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {ADMIN_SOUND_VOLUME_OPTIONS.map((v) => (
+                          <button
+                            key={v.value}
+                            type="button"
+                            onClick={async () => {
+                              setSoundPrefs((prev) => ({
+                                ...prev,
+                                enabled: true,
+                                volume: v.value,
+                              }));
+                              await handleTestSoundKind('order', {
+                                volume: v.value,
+                              });
+                            }}
+                            className={`py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                              soundPrefs.volume === v.value
+                                ? 'bg-[#1472D6] border-[#1472D6] text-white'
+                                : 'bg-[#F5FAFF] border-[#D9E8F7] text-[#0B2A4A]'
+                            }`}
+                          >
+                            {v.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Repeat Interval Selector */}
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-bold text-[#0B2A4A]">
+                        পেন্ডিং থাকলে কতক্ষণ পরপর বাজবে
+                      </p>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {ADMIN_SOUND_INTERVAL_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.ms}
+                            type="button"
+                            onClick={() =>
+                              setSoundPrefs((prev) => ({
+                                ...prev,
+                                repeatMs: opt.ms,
+                              }))
+                            }
+                            className={`py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                              soundPrefs.repeatMs === opt.ms
+                                ? 'bg-[#0B2A4A] border-[#0B2A4A] text-white'
+                                : 'bg-[#F5FAFF] border-[#D9E8F7] text-[#0B2A4A]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Instant Test Buttons per Alert Type */}
+                    <div className="pt-2 border-t border-[#EEF6FE] space-y-1.5">
+                      <p className="text-[11px] font-bold text-[#0B2A4A]">
+                        টেস্ট সাউন্ড বাজান
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          [
+                            ['order', 'অর্ডার'],
+                            ['deposit', 'ডিপোজিট'],
+                            ['withdraw', 'উইথড্র'],
+                            ['login', 'লগইন'],
+                            ['urgent', 'অ্যালার্ম'],
+                          ] as Array<[AdminAlertKind, string]>
+                        ).map(([kind, label]) => (
+                          <button
+                            key={kind}
+                            type="button"
+                            onClick={() => handleTestSoundKind(kind)}
+                            className="px-2.5 py-1 rounded-lg bg-[#EEF6FE] hover:bg-[#D9E8F7] text-[#1472D6] text-[11px] font-bold cursor-pointer"
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
                 )}
-              </button>
+              </div>
 
               {/* Notification Bell */}
               <div className="relative">
                 <button
                   type="button"
-                  onClick={() => setBellOpen((o) => !o)}
+                  onClick={() => {
+                    setBellOpen((o) => !o);
+                    setSoundMenuOpen(false);
+                  }}
                   aria-label="Admin notifications"
                   className="relative min-w-[38px] min-h-[38px] rounded-xl bg-[#EEF6FE] border border-[#CFE3F9] text-[#1472D6] flex items-center justify-center cursor-pointer"
                 >
@@ -1088,6 +1618,108 @@ export const AdminView: React.FC<AdminViewProps> = ({
           </div>
         )}
 
+        {/* Sticky Pending Action Alert Banner (with repeating sound controls) */}
+        {totalPendingAlerts > 0 && (
+          <div className="px-4 sm:px-6 pt-3">
+            <div className="bg-amber-50 border-2 border-amber-300 text-[#0B2A4A] rounded-2xl p-3.5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start sm:items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-red-600 text-white flex items-center justify-center shrink-0 animate-pulse">
+                  <BellRing className="w-5 h-5" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-extrabold text-red-700">
+                    কনফার্ম করার জন্য পেন্ডিং রিকোয়েস্ট আছে!
+                  </p>
+                  <p className="text-[11px] sm:text-xs font-semibold text-[#526A84]">
+                    {pendingOrders.length > 0 ? `${pendingOrders.length}টি অর্ডার` : ''}
+                    {pendingOrders.length > 0 && pendingDeposits.length > 0 ? ' · ' : ''}
+                    {pendingDeposits.length > 0 ? `${pendingDeposits.length}টি ডিপোজিট` : ''}
+                    {(pendingOrders.length > 0 || pendingDeposits.length > 0) &&
+                    pendingWithdrawals.length > 0
+                      ? ' · '
+                      : ''}
+                    {pendingWithdrawals.length > 0
+                      ? `${pendingWithdrawals.length}টি উইথড্র`
+                      : ''}
+                    {' — '}
+                    {soundEnabled && !isSnoozed
+                      ? audioUnlocked
+                        ? `প্রতি ${Math.round(soundPrefs.repeatMs / 1000)} সেকেন্ড পরপর সাউন্ড বাজছে`
+                        : 'সাউন্ড চালু করতে ডানপাশের বাটনে ট্যাপ করুন'
+                      : isSnoozed
+                      ? `নীরব আছে (${Math.ceil(snoozeRemainingSec / 60)} মিনিট)`
+                      : 'সাউন্ড বন্ধ আছে'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {pendingOrders.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOrderFilter('pending');
+                      setSection('orders');
+                    }}
+                    className="min-h-[34px] px-3 rounded-lg bg-[#0F8A4D] text-white text-xs font-bold cursor-pointer"
+                  >
+                    অর্ডার ({pendingOrders.length})
+                  </button>
+                )}
+                {pendingDeposits.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDepositFilter('pending');
+                      setSection('deposits');
+                    }}
+                    className="min-h-[34px] px-3 rounded-lg bg-[#1472D6] text-white text-xs font-bold cursor-pointer"
+                  >
+                    ডিপোজিট ({pendingDeposits.length})
+                  </button>
+                )}
+                {pendingWithdrawals.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSection('withdrawals')}
+                    className="min-h-[34px] px-3 rounded-lg bg-[#0B2A4A] text-white text-xs font-bold cursor-pointer"
+                  >
+                    উইথড্র ({pendingWithdrawals.length})
+                  </button>
+                )}
+                {(!soundEnabled || !audioUnlocked || isSnoozed) ? (
+                  <button
+                    type="button"
+                    onClick={handleEnableAndTestSound}
+                    className="min-h-[34px] px-3 rounded-lg bg-red-600 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Volume2 className="w-3.5 h-3.5" />
+                    সাউন্ড চালু করুন
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setSnoozedUntilMs(Date.now() + 5 * 60 * 1000)}
+                    className="min-h-[34px] px-3 rounded-lg bg-white border border-amber-300 text-[#B45309] text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <VolumeX className="w-3.5 h-3.5" />
+                    ৫ মিনিট নীরব
+                  </button>
+                )}
+                {notifPermission === 'default' && (
+                  <button
+                    type="button"
+                    onClick={handleRequestBrowserNotif}
+                    className="min-h-[34px] px-3 rounded-lg bg-white border border-[#CFE3F9] text-[#1472D6] text-xs font-bold cursor-pointer"
+                  >
+                    মোবাইল নোটিফিকেশন
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Live Alert Toast Inside Admin */}
         {liveAlertBanner && (
           <div className="px-4 sm:px-6 pt-3">
@@ -1121,35 +1753,39 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
                 <div className="bg-white border border-[#D9E8F7] rounded-2xl p-4 shadow-xs">
                   <span className="text-xs font-semibold text-[#526A84]">
-                    আজকের বিক্রি ({completedToday.length} টি)
+                    {isSubAdmin ? 'পেন্ডিং অর্ডার' : `আজকের বিক্রি (${completedToday.length} টি)`}
                   </span>
                   <p className="mt-1 text-2xl font-extrabold text-[#1472D6] font-mono-num">
-                    ৳{todaySales.toLocaleString()}
+                    {isSubAdmin ? pendingOrders.length : `৳${todaySales.toLocaleString()}`}
                   </p>
                   <span className="text-[11px] text-[#7E93A9] font-mono-num">
-                    মোট বিক্রি: ৳{totalCompletedRevenue.toLocaleString()}
+                    {isSubAdmin
+                      ? `মোট সম্পন্ন: ${orders.filter((o) => o.status === 'completed').length} টি`
+                      : `মোট বিক্রি: ৳${totalCompletedRevenue.toLocaleString()}`}
                   </span>
                 </div>
 
-                <div className="bg-white border border-[#D9E8F7] rounded-2xl p-4 shadow-xs">
-                  <span className="flex items-center gap-1 text-xs font-semibold text-[#526A84]">
-                    <TrendingUp className="w-3.5 h-3.5 text-[#0F8A4D]" />
-                    আজকের নিট লাভ
-                  </span>
-                  <p className="mt-1 text-2xl font-extrabold text-[#0F8A4D] font-mono-num">
-                    ৳{todayProfit.toLocaleString()}
-                  </p>
-                  <span className="text-[11px] text-[#7E93A9]">
-                    পাইকারি খরচ বাদে লাভ
-                  </span>
-                </div>
+                {!isSubAdmin && (
+                  <div className="bg-white border border-[#D9E8F7] rounded-2xl p-4 shadow-xs">
+                    <span className="flex items-center gap-1 text-xs font-semibold text-[#526A84]">
+                      <TrendingUp className="w-3.5 h-3.5 text-[#0F8A4D]" />
+                      আজকের নিট লাভ
+                    </span>
+                    <p className="mt-1 text-2xl font-extrabold text-[#0F8A4D] font-mono-num">
+                      ৳{todayProfit.toLocaleString()}
+                    </p>
+                    <span className="text-[11px] text-[#7E93A9]">
+                      পাইকারি খরচ বাদে লাভ
+                    </span>
+                  </div>
+                )}
 
                 <div className="bg-white border border-[#D9E8F7] rounded-2xl p-4 shadow-xs">
                   <span className="text-xs font-semibold text-[#526A84]">
-                    আজকের অনুমোদিত ডিপোজিট
+                    {isSubAdmin ? 'পেন্ডিং ডিপোজিট' : 'আজকের অনুমোদিত ডিপোজিট'}
                   </span>
                   <p className="mt-1 text-2xl font-extrabold text-[#0B2A4A] font-mono-num">
-                    ৳{todayDeposits.toLocaleString()}
+                    {isSubAdmin ? pendingDeposits.length : `৳${todayDeposits.toLocaleString()}`}
                   </p>
                   <span className="text-[11px] text-amber-700 font-semibold">
                     {pendingDeposits.length} টি ভেরিফাই বাকি
@@ -1158,10 +1794,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
                 <div className="bg-white border border-[#D9E8F7] rounded-2xl p-4 shadow-xs">
                   <span className="text-xs font-semibold text-[#526A84]">
-                    মোট ইউজার ও স্ট্যাটাস
+                    {isSubAdmin ? 'আপনার রোল' : 'মোট ইউজার ও স্ট্যাটাস'}
                   </span>
                   <p className="mt-1 text-2xl font-extrabold text-[#0B2A4A] font-mono-num">
-                    {users.length} জন
+                    {isSubAdmin ? 'Sub-Admin' : `${users.length} জন`}
                   </p>
                   <span
                     className={`text-[11px] font-bold ${
@@ -1256,24 +1892,25 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         </button>
                       </div>
                     ))}
-                    {users.slice(0, 4).map((u) => (
-                      <div
-                        key={u.uid}
-                        className="p-3.5 flex items-center justify-between gap-3"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-[#0B2A4A] truncate">
-                            {u.displayName}
-                          </p>
-                          <p className="text-[11px] text-[#526A84] truncate">
-                            {u.email}
-                          </p>
+                    {!isSubAdmin &&
+                      users.slice(0, 4).map((u) => (
+                        <div
+                          key={u.uid}
+                          className="p-3.5 flex items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-[#0B2A4A] truncate">
+                              {u.displayName}
+                            </p>
+                            <p className="text-[11px] text-[#526A84] truncate">
+                              {u.email}
+                            </p>
+                          </div>
+                          <span className="text-[11px] text-[#526A84] font-mono-num shrink-0">
+                            {formatDateTime(u.updatedAt || u.createdAt)}
+                          </span>
                         </div>
-                        <span className="text-[11px] text-[#526A84] font-mono-num shrink-0">
-                          {formatDateTime(u.updatedAt || u.createdAt)}
-                        </span>
-                      </div>
-                    ))}
+                      ))}
                   </div>
                 </div>
               </div>
@@ -1281,7 +1918,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           )}
 
           {/* SECTION 1B: DATE-FILTERED SALES & PROFIT REPORTS */}
-          {section === 'reports' && (
+          {section === 'reports' && !isSubAdmin && (
             <AdminReportsPanel
               orders={orders}
               deposits={deposits}
@@ -1336,10 +1973,35 @@ export const AdminView: React.FC<AdminViewProps> = ({
               </div>
 
               <div className="bg-white border border-[#D9E8F7] rounded-2xl shadow-xs overflow-hidden">
-                <div className="px-4 py-3 border-b border-[#EEF6FE] flex items-center justify-between">
+                <div className="px-4 py-3 border-b border-[#EEF6FE] flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-sm font-bold text-[#0B2A4A]">
                     মোট অর্ডার লিস্ট ({filteredOrders.length}) — বিস্তারিত দেখতে ও কনফার্ম করতে অর্ডারে ক্লিক করুন
                   </h2>
+                  {!isSubAdmin && onClearOrderHistory && (() => {
+                    const finishedIds = filteredOrders
+                      .filter((o) => o.status !== 'pending')
+                      .map((o) => o.id);
+                    if (finishedIds.length === 0) return null;
+                    return (
+                      <button
+                        type="button"
+                        disabled={isProcessing}
+                        onClick={() =>
+                          setDeleteConfirm({
+                            title: 'অর্ডার হিস্ট্রি মুছে ফেলবেন?',
+                            description: `সম্পন্ন ও বাতিল হওয়া ${finishedIds.length}টি অর্ডার তালিকা থেকে স্থায়ীভাবে মুছে যাবে।`,
+                            warning: 'পেন্ডিং অর্ডারগুলো নিরাপদ থাকবে (মুছবে না)।',
+                            confirmLabel: `${finishedIds.length}টি মুছুন`,
+                            onConfirm: () => onClearOrderHistory(finishedIds),
+                          })
+                        }
+                        className="min-h-[34px] px-3 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        হিস্ট্রি মুছুন ({finishedIds.length})
+                      </button>
+                    );
+                  })()}
                 </div>
 
                 {filteredOrders.length === 0 ? (
@@ -1392,7 +2054,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             </p>
                           </div>
 
-                          <div className="flex items-center gap-3 shrink-0">
+                          <div className="flex items-center gap-2 shrink-0">
                             <span className="font-mono-num text-base font-extrabold text-[#1472D6]">
                               ৳{order.price}
                             </span>
@@ -1400,6 +2062,29 @@ export const AdminView: React.FC<AdminViewProps> = ({
                               <Eye className="w-3.5 h-3.5" />
                               ডিটেইলস
                             </span>
+                            {!isSubAdmin && onDeleteOrder && (
+                              <button
+                                type="button"
+                                disabled={isProcessing}
+                                aria-label="Delete order"
+                                title="অর্ডারটি মুছে ফেলুন"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setDeleteConfirm({
+                                    title: 'অর্ডারটি মুছে ফেলবেন?',
+                                    description: `${order.packageName} · ৳${order.price} (${order.userName}) — এটি আর ফিরে আনা যাবে না।`,
+                                    warning: isPending
+                                      ? 'সতর্কতা: এটি এখনো পেন্ডিং! মুছে ফেললে কাস্টমারের হোল্ড করা টাকা অটো ফেরত যাবে না—আগে বাতিল/রিফান্ড বা কনফার্ম করুন।'
+                                      : undefined,
+                                    confirmLabel: 'স্থায়ীভাবে মুছুন',
+                                    onConfirm: () => onDeleteOrder(order),
+                                  });
+                                }}
+                                className="min-w-[36px] min-h-[36px] rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 flex items-center justify-center cursor-pointer disabled:opacity-60"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
                           </div>
                         </div>
                       );
@@ -1413,18 +2098,27 @@ export const AdminView: React.FC<AdminViewProps> = ({
           {/* SECTION 3: WALLET DEPOSITS & TRANSACTION IDS */}
           {section === 'deposits' && (
             <div className="space-y-4">
-              <AdminSmsAutoMatchPanel
-                adminSessionToken={
-                  adminSessionToken === 'static-google-verified' ? null : adminSessionToken
-                }
-                deposits={deposits}
-                isProcessing={isProcessing}
-                onAutoApproveDeposit={async (dep) => {
-                  const ok = await onProcessDeposit(dep, true, { viaSmsAuto: true });
-                  return ok === true;
-                }}
-                onSmsRecordsChange={setSmsRecords}
-              />
+              {!isSubAdmin && (
+                <>
+                  <QuickSmsAutoMatchCard
+                    deposits={deposits}
+                    isProcessing={isProcessing}
+                    onApproveDeposit={onProcessDeposit}
+                  />
+                  {adminSessionToken && adminSessionToken !== 'static-google-verified' && (
+                    <AdminSmsAutoMatchPanel
+                      adminSessionToken={adminSessionToken}
+                      deposits={deposits}
+                      isProcessing={isProcessing}
+                      onAutoApproveDeposit={async (dep) => {
+                        const ok = await onProcessDeposit(dep, true, { viaSmsAuto: true });
+                        return ok === true;
+                      }}
+                      onSmsRecordsChange={setSmsRecords}
+                    />
+                  )}
+                </>
+              )}
 
               <div className="bg-white border border-[#D9E8F7] rounded-2xl p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="inline-flex flex-wrap bg-[#E6F0FB] p-1 rounded-xl gap-1">
@@ -1457,15 +2151,43 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   ))}
                 </div>
 
-                <div className="relative sm:w-72">
-                  <Search className="w-4 h-4 text-[#7E93A9] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={depositSearch}
-                    onChange={(e) => setDepositSearch(e.target.value)}
-                    placeholder="TrxID বা নাম দিয়ে খুঁজুন..."
-                    className="w-full min-h-[40px] pl-9 pr-3 rounded-xl bg-[#F5FAFF] border border-[#D9E8F7] text-xs font-semibold text-[#0B2A4A] focus:outline-none focus:border-[#1472D6]"
-                  />
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative sm:w-64 flex-1">
+                    <Search className="w-4 h-4 text-[#7E93A9] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={depositSearch}
+                      onChange={(e) => setDepositSearch(e.target.value)}
+                      placeholder="TrxID বা নাম দিয়ে খুঁজুন..."
+                      className="w-full min-h-[40px] pl-9 pr-3 rounded-xl bg-[#F5FAFF] border border-[#D9E8F7] text-xs font-semibold text-[#0B2A4A] focus:outline-none focus:border-[#1472D6]"
+                    />
+                  </div>
+                  {!isSubAdmin && onClearDepositHistory && (() => {
+                    const finishedIds = filteredDeposits
+                      .filter((d) => d.status !== 'pending')
+                      .map((d) => d.id);
+                    if (finishedIds.length === 0) return null;
+                    return (
+                      <button
+                        type="button"
+                        disabled={isProcessing}
+                        onClick={() =>
+                          setDeleteConfirm({
+                            title: 'ডিপোজিট হিস্ট্রি মুছে ফেলবেন?',
+                            description: `অনুমোদিত ও বাতিল হওয়া ${finishedIds.length}টি ডিপোজিট রেকর্ড তালিকা থেকে স্থায়ীভাবে মুছে যাবে।`,
+                            warning:
+                              'নিরাপত্তার জন্য ব্যবহৃত TrxID রেকর্ড সংরক্ষিত থাকবে, যাতে একই TrxID কেউ আবার ব্যবহার করতে না পারে।',
+                            confirmLabel: `${finishedIds.length}টি মুছুন`,
+                            onConfirm: () => onClearDepositHistory(finishedIds),
+                          })
+                        }
+                        className="min-h-[40px] px-3 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        হিস্ট্রি মুছুন ({finishedIds.length})
+                      </button>
+                    );
+                  })()}
                 </div>
               </div>
 
@@ -1492,7 +2214,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                 {dep.userName || userObj?.displayName || 'Customer'} · {dep.method}
                               </p>
                               <p className="text-[11px] text-[#526A84] truncate">
-                                {userObj?.email || dep.userId} · {formatDateTime(dep.createdAt)}
+                                {isSubAdmin
+                                  ? `কাস্টমার #${dep.userId.slice(0, 6)}`
+                                  : userObj?.email || dep.userId}{' '}
+                                · {formatDateTime(dep.createdAt)}
                               </p>
                             </div>
                           </div>
@@ -1585,17 +2310,38 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                 ? 'অনুমোদিত (ওয়ালেটে টাকা যোগ হয়েছে)'
                                 : 'বাতিল করা হয়েছে'}
                             </div>
-                            {isApproved && (
-                              <span
-                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                                  dep.approvedBy === 'auto-sms'
-                                    ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                                    : 'bg-slate-100 border-slate-200 text-slate-600'
-                                }`}
-                              >
-                                {dep.approvedBy === 'auto-sms' ? 'অটো' : 'ম্যানুয়াল'}
-                              </span>
-                            )}
+                            <div className="flex items-center gap-2">
+                              {isApproved && (
+                                <span
+                                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                    dep.approvedBy === 'auto-sms'
+                                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                                      : 'bg-slate-100 border-slate-200 text-slate-600'
+                                  }`}
+                                >
+                                  {dep.approvedBy === 'auto-sms' ? 'অটো' : 'ম্যানুয়াল'}
+                                </span>
+                              )}
+                              {!isSubAdmin && onDeleteDeposit && (
+                                <button
+                                  type="button"
+                                  disabled={isProcessing}
+                                  aria-label="Delete deposit record"
+                                  title="ডিপোজিট রেকর্ড মুছুন"
+                                  onClick={() =>
+                                    setDeleteConfirm({
+                                      title: 'ডিপোজিট রেকর্ড মুছে ফেলবেন?',
+                                      description: `৳${dep.amount} (${dep.method}) · TrxID: ${dep.trxId} — তালিকা থেকে স্থায়ীভাবে মুছে যাবে।`,
+                                      confirmLabel: 'মুছে ফেলুন',
+                                      onConfirm: () => onDeleteDeposit(dep),
+                                    })
+                                  }
+                                  className="min-w-[34px] min-h-[34px] rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 flex items-center justify-center cursor-pointer disabled:opacity-60"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
                           </div>
                         )}
                       </div>
@@ -1607,13 +2353,59 @@ export const AdminView: React.FC<AdminViewProps> = ({
           )}
 
           {/* SECTION 3B: SERVER SMS INBOX */}
-          {section === 'smsInbox' && (
-            <AdminSmsInboxPanel records={smsInbox} />
+          {section === 'smsInbox' && !isSubAdmin && (
+            <AdminSmsInboxPanel
+              records={smsInbox}
+              deposits={deposits}
+              isProcessing={isProcessing}
+              onApproveDeposit={onProcessDeposit}
+              onDeleteSms={onDeleteSms}
+              onClearSms={onClearSms}
+            />
           )}
 
+          {/* SECTION 3C: LIVE CUSTOMER MESSAGES */}
+          {section === 'messages' &&
+            onSendSupportReply &&
+            onMarkSupportThreadRead &&
+            onUpdateSupportThreadStatus && (
+              <AdminMessagesPanel
+                threads={supportThreads}
+                onSendReply={onSendSupportReply}
+                onMarkThreadRead={onMarkSupportThreadRead}
+                onUpdateStatus={onUpdateSupportThreadStatus}
+              />
+            )}
+
           {/* SECTION 4: WITHDRAWALS */}
-          {section === 'withdrawals' && (
+          {section === 'withdrawals' && !isSubAdmin && (
             <div className="space-y-3">
+              {onClearWithdrawalHistory && (() => {
+                const finishedIds = withdrawals
+                  .filter((w) => w.status !== 'pending')
+                  .map((w) => w.id);
+                if (finishedIds.length === 0) return null;
+                return (
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      disabled={isProcessing}
+                      onClick={() =>
+                        setDeleteConfirm({
+                          title: 'উইথড্র হিস্ট্রি মুছে ফেলবেন?',
+                          description: `সম্পন্ন ও বাতিল হওয়া ${finishedIds.length}টি উইথড্র রেকর্ড তালিকা থেকে স্থায়ীভাবে মুছে যাবে।`,
+                          confirmLabel: `${finishedIds.length}টি মুছুন`,
+                          onConfirm: () => onClearWithdrawalHistory(finishedIds),
+                        })
+                      }
+                      className="min-h-[36px] px-3 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      উইথড্র হিস্ট্রি মুছুন ({finishedIds.length})
+                    </button>
+                  </div>
+                );
+              })()}
               {withdrawals.length === 0 ? (
                 <div className="bg-white border border-[#D9E8F7] rounded-2xl p-8 text-center text-sm text-[#526A84]">
                   এখনো কোনো উইথড্র রিকোয়েস্ট আসেনি।
@@ -1683,18 +2475,39 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             </button>
                           </div>
                         ) : (
-                          <span
-                            className={`inline-flex items-center gap-1 text-xs font-bold capitalize ${
-                              w.status === 'approved' ? 'text-[#0F8A4D]' : 'text-[#526A84]'
-                            }`}
-                          >
-                            {w.status === 'approved' ? (
-                              <CheckCircle2 className="w-4 h-4" />
-                            ) : (
-                              <XCircle className="w-4 h-4" />
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className={`inline-flex items-center gap-1 text-xs font-bold capitalize ${
+                                w.status === 'approved' ? 'text-[#0F8A4D]' : 'text-[#526A84]'
+                              }`}
+                            >
+                              {w.status === 'approved' ? (
+                                <CheckCircle2 className="w-4 h-4" />
+                              ) : (
+                                <XCircle className="w-4 h-4" />
+                              )}
+                              {w.status}
+                            </span>
+                            {onDeleteWithdrawal && (
+                              <button
+                                type="button"
+                                disabled={isProcessing}
+                                aria-label="Delete withdrawal record"
+                                title="উইথড্র রেকর্ড মুছুন"
+                                onClick={() =>
+                                  setDeleteConfirm({
+                                    title: 'উইথড্র রেকর্ড মুছে ফেলবেন?',
+                                    description: `${w.userName} · ৳${w.amount} (${w.method}) — তালিকা থেকে স্থায়ীভাবে মুছে যাবে।`,
+                                    confirmLabel: 'মুছে ফেলুন',
+                                    onConfirm: () => onDeleteWithdrawal(w),
+                                  })
+                                }
+                                className="min-w-[34px] min-h-[34px] rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 flex items-center justify-center cursor-pointer disabled:opacity-60"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
                             )}
-                            {w.status}
-                          </span>
+                          </div>
                         )}
                       </div>
                     );
@@ -1705,7 +2518,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           )}
 
           {/* SECTION 5: USERS & LOGIN TRACKING */}
-          {section === 'users' && (
+          {section === 'users' && !isSubAdmin && (
             <div className="space-y-4">
               <div className="bg-white border border-[#D9E8F7] rounded-2xl p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
@@ -1740,6 +2553,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     {filteredUsers.map((u) => {
                       const isSelfAdmin = u.email === adminEmail;
                       const isBlocked = Boolean(u.isBlocked);
+                      const tier = getCustomerTierStatus(u.totalSpent).current;
+                      const isPhoneUser =
+                        u.authMethod === 'phone' || isPhoneAuthEmail(u.email);
                       return (
                         <div
                           key={u.uid}
@@ -1747,32 +2563,57 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             isBlocked ? 'bg-red-50/40' : ''
                           }`}
                         >
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-[#0B2A4A] truncate">
-                              {u.displayName}
-                              {isSelfAdmin && (
-                                <span className="ml-2 text-[11px] font-bold text-[#1472D6]">
-                                  · Admin
+                          <div className="flex items-start gap-3 min-w-0">
+                            <div
+                              className={`w-10 h-10 rounded-full ring-2 ${tier.ringClass} bg-[#EEF6FE] text-[#1472D6] flex items-center justify-center overflow-hidden shrink-0`}
+                            >
+                              {u.photoUrl ? (
+                                <img
+                                  src={u.photoUrl}
+                                  alt={u.displayName}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <span className="text-sm font-black">
+                                  {(u.displayName || 'U').trim().charAt(0).toUpperCase()}
                                 </span>
                               )}
-                              {isBlocked && (
-                                <span className="ml-2 text-[11px] font-bold text-red-600">
-                                  · Blocked
+                            </div>
+
+                            <div className="min-w-0">
+                              <p className="text-sm font-bold text-[#0B2A4A] flex flex-wrap items-center gap-1.5">
+                                <span className="truncate">{u.displayName}</span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${tier.badgeClass}`}
+                                >
+                                  {tier.shortLabel}
                                 </span>
-                              )}
-                            </p>
-                            <p className="text-xs text-[#526A84] truncate">
-                              {u.email}
-                              {u.phoneNumber && (
-                                <span className="ml-2 font-mono-num font-bold text-[#0F8A4D]">
-                                  · {u.phoneNumber}
-                                </span>
-                              )}
-                            </p>
-                            <p className="text-[11px] text-[#7E93A9] font-mono-num mt-0.5">
-                              সর্বশেষ লগইন/অ্যাক্টিভ: {formatDateTime(u.updatedAt || u.createdAt)}
-                              {isBlocked && u.blockReason ? ` · কারণ: ${u.blockReason}` : ''}
-                            </p>
+                                {isSelfAdmin && (
+                                  <span className="text-[11px] font-bold text-[#1472D6]">
+                                    · Admin
+                                  </span>
+                                )}
+                                {isBlocked && (
+                                  <span className="text-[11px] font-bold text-red-600">
+                                    · Blocked
+                                  </span>
+                                )}
+                              </p>
+                              <p className="text-xs text-[#526A84] truncate">
+                                {isPhoneUser
+                                  ? formatBdPhoneLocal(u.phoneNumber) || u.phoneNumber
+                                  : u.email}
+                                {!isPhoneUser && u.phoneNumber && (
+                                  <span className="ml-2 font-mono-num font-bold text-[#0F8A4D]">
+                                    · {u.phoneNumber}
+                                  </span>
+                                )}
+                              </p>
+                              <p className="text-[11px] text-[#7E93A9] font-mono-num mt-0.5">
+                                সর্বশেষ লগইন/অ্যাক্টিভ: {formatDateTime(u.updatedAt || u.createdAt)}
+                                {isBlocked && u.blockReason ? ` · কারণ: ${u.blockReason}` : ''}
+                              </p>
+                            </div>
                           </div>
 
                           <div className="flex flex-wrap items-center gap-4 text-xs shrink-0">
@@ -1861,9 +2702,30 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 >
                   গেম, ক্যাটাগরি ও হোম ব্যানার
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setProductSubTab('layout')}
+                  className={`px-4 py-2 rounded-lg text-xs font-bold cursor-pointer min-h-[38px] inline-flex items-center gap-1.5 ${
+                    productSubTab === 'layout'
+                      ? 'bg-white text-[#1472D6] shadow-xs'
+                      : 'text-[#526A84] hover:text-[#0B2A4A]'
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                  হোমপেজ সাজান (ডেমো)
+                </button>
               </div>
 
-              {productSubTab === 'catalog' ? (
+              {productSubTab === 'layout' ? (
+                <AdminHomepageLayoutPanel
+                  games={games}
+                  packages={packages}
+                  effectiveGames={effectiveGames}
+                  banners={banners}
+                  isProcessing={isProcessing}
+                  onSaveLayout={onSaveHomepageLayout || (async () => {})}
+                />
+              ) : productSubTab === 'catalog' ? (
                 <AdminCatalogManager
                   games={games}
                   effectiveGames={effectiveGames}
@@ -1879,14 +2741,28 @@ export const AdminView: React.FC<AdminViewProps> = ({
               ) : (
                 <AdminProductsPanel
                   packages={packages}
+                  packagesCustomMode={Boolean(settings.packagesCustomMode)}
                   effectiveGames={effectiveGames}
                   isProcessing={isProcessing}
                   onSavePackage={onSavePackage}
                   onDeletePackage={onDeletePackage}
+                  onDeleteAllPackages={onDeleteAllPackages}
                   onSeedDefaultPackages={onSeedDefaultPackages}
                 />
               )}
             </div>
+          )}
+
+          {/* DEDICATED HOMEPAGE LAYOUT DEMO SECTION */}
+          {section === 'layout' && (
+            <AdminHomepageLayoutPanel
+              games={games}
+              packages={packages}
+              effectiveGames={effectiveGames}
+              banners={banners}
+              isProcessing={isProcessing}
+              onSaveLayout={onSaveHomepageLayout || (async () => {})}
+            />
           )}
 
           {/* SECTION 7: BANNERS, ADS & PIXEL MANAGER */}
@@ -1944,15 +2820,85 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
           {/* SECTION: GIVEAWAY MINI-GAMES MANAGER */}
           {section === 'spin' && (
-            <AdminSpinPanel
-              spinConfigs={spinConfigs}
-              spins={spins}
-              adminSessionToken={
-                adminSessionToken === 'static-google-verified' ? null : adminSessionToken
-              }
+            isSubAdmin ? (
+              <div className="bg-white border border-[#D9E8F7] rounded-2xl p-5 shadow-xs space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-extrabold text-[#0B2A4A]">
+                      গিভঅ্যাওয়ে বিজয়ী তালিকা (শুধু দেখার অনুমতি)
+                    </h2>
+                    <p className="text-xs text-[#526A84]">
+                      প্রাইজ মানি ফান্ড ও সেটিংস শুধু মূল অ্যাডমিনের (Owner) জন্য সংরক্ষিত।
+                    </p>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-lg bg-[#EEF6FE] text-[#1472D6] text-xs font-extrabold">
+                    মোট: {spins.length}
+                  </span>
+                </div>
+                {spins.length === 0 ? (
+                  <p className="text-xs text-[#526A84] py-6 text-center bg-[#F5FAFF] rounded-xl border border-dashed border-[#CFE3F9]">
+                    এখনো কোনো গিভঅ্যাওয়ে রেকর্ড নেই।
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[#E7F0FA] max-h-[520px] overflow-y-auto">
+                    {spins.slice(0, 60).map((sp) => (
+                      <div key={sp.id} className="py-2.5 flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-xs font-extrabold text-[#0B2A4A] truncate">
+                            {sp.userName} · {sp.prizeLabel}
+                          </p>
+                          <p className="text-[11px] text-[#526A84]">
+                            ফি: ৳{sp.cost} · পুরস্কার: ৳{sp.prizeValue}
+                          </p>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-extrabold shrink-0 ${
+                            sp.rewardStatus === 'credited' || sp.rewardStatus === 'delivered'
+                              ? 'bg-emerald-100 text-[#0F8A4D]'
+                              : sp.rewardStatus === 'pending'
+                                ? 'bg-amber-100 text-[#B45309]'
+                                : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {sp.rewardStatus === 'credited'
+                            ? 'অটো যোগ হয়েছে'
+                            : sp.rewardStatus === 'delivered'
+                              ? 'দেওয়া হয়েছে'
+                              : sp.rewardStatus === 'pending'
+                                ? 'পেন্ডিং'
+                                : 'নো উইন'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <AdminSpinPanel
+                spinConfigs={spinConfigs}
+                spins={spins}
+                giveawayVault={giveawayVault}
+                adminSessionToken={
+                  adminSessionToken === 'static-google-verified' ? null : adminSessionToken
+                }
+                isProcessing={isProcessing}
+                onSaveSpinConfig={onSaveSpinConfig}
+                onUpdateGiveawayVault={onUpdateGiveawayVault}
+                onFulfillSpinReward={onFulfillSpinReward}
+                onFulfillAllPendingSpins={onFulfillAllPendingSpins}
+                onDeleteSpin={onDeleteSpin}
+                onClearSpins={onClearSpins}
+              />
+            )
+          )}
+
+          {/* SECTION: TUTORIAL VIDEOS */}
+          {section === 'tutorials' && onSaveTutorialVideo && onDeleteTutorialVideo && (
+            <AdminTutorialsPanel
+              videos={tutorialVideos}
               isProcessing={isProcessing}
-              onSaveSpinConfig={onSaveSpinConfig}
-              onFulfillSpinReward={onFulfillSpinReward}
+              onSaveVideo={onSaveTutorialVideo}
+              onDeleteVideo={isSubAdmin ? async () => undefined : onDeleteTutorialVideo}
             />
           )}
 
@@ -1962,12 +2908,25 @@ export const AdminView: React.FC<AdminViewProps> = ({
               reviews={reviews}
               isProcessing={isProcessing}
               onUpdateStatus={onUpdateReviewStatus}
-              onDeleteReview={onDeleteReview}
+              onDeleteReview={isSubAdmin ? async () => undefined : onDeleteReview}
+              onClearReviews={isSubAdmin ? undefined : onClearReviews}
+            />
+          )}
+
+          {/* SECTION: OWNER-ONLY SUB-ADMINS & AUDIT LOGS */}
+          {section === 'subAdmins' && !isSubAdmin && onSaveSubAdmin && onDeleteSubAdmin && onClearAuditLogs && (
+            <AdminSubAdminsPanel
+              subAdmins={subAdmins}
+              auditLogs={auditLogs}
+              isProcessing={isProcessing}
+              onSaveSubAdmin={onSaveSubAdmin}
+              onDeleteSubAdmin={onDeleteSubAdmin}
+              onClearAuditLogs={onClearAuditLogs}
             />
           )}
 
           {/* SECTION 8: PAYMENT NUMBERS, APP & STORE SETTINGS */}
-          {section === 'settings' && (
+          {section === 'settings' && !isSubAdmin && (
             <div className="space-y-5">
               <div className="inline-flex flex-wrap bg-[#E6F0FB] p-1 rounded-xl gap-1">
                 <button
@@ -2328,7 +3287,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[#526A84]">ইমেইল</span>
                 <span className="font-mono-num text-[#0B2A4A]">
-                  {userById.get(selectedOrder.userId)?.email || selectedOrder.userId}
+                  {isSubAdmin
+                    ? `কাস্টমার #${selectedOrder.userId.slice(0, 6)}`
+                    : userById.get(selectedOrder.userId)?.email || selectedOrder.userId}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#D9E8F7]">
@@ -2429,18 +3390,42 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="bg-[#F5FAFF] border border-[#D9E8F7] rounded-xl p-3.5 text-xs space-y-1">
-                <p
-                  className={`font-bold capitalize ${
-                    selectedOrder.status === 'completed'
-                      ? 'text-[#0F8A4D]'
-                      : 'text-red-600'
-                  }`}
-                >
-                  স্ট্যাটাস: {selectedOrder.status}
-                </p>
-                {selectedOrder.rejectReason && (
-                  <p className="text-[#526A84]">কারণ: {selectedOrder.rejectReason}</p>
+              <div className="bg-[#F5FAFF] border border-[#D9E8F7] rounded-xl p-3.5 text-xs flex items-center justify-between gap-3">
+                <div className="space-y-1 min-w-0">
+                  <p
+                    className={`font-bold capitalize ${
+                      selectedOrder.status === 'completed'
+                        ? 'text-[#0F8A4D]'
+                        : 'text-red-600'
+                    }`}
+                  >
+                    স্ট্যাটাস: {selectedOrder.status}
+                  </p>
+                  {selectedOrder.rejectReason && (
+                    <p className="text-[#526A84]">কারণ: {selectedOrder.rejectReason}</p>
+                  )}
+                </div>
+                {!isSubAdmin && onDeleteOrder && (
+                  <button
+                    type="button"
+                    disabled={isProcessing}
+                    onClick={() => {
+                      const target = selectedOrder;
+                      setDeleteConfirm({
+                        title: 'অর্ডারটি মুছে ফেলবেন?',
+                        description: `${target.packageName} · ৳${target.price} (${target.userName}) — এটি স্থায়ীভাবে মুছে যাবে।`,
+                        confirmLabel: 'স্থায়ীভাবে মুছুন',
+                        onConfirm: async () => {
+                          await onDeleteOrder(target);
+                          setSelectedOrder(null);
+                        },
+                      });
+                    }}
+                    className="min-h-[36px] px-3 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-60"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    মুছুন
+                  </button>
                 )}
               </div>
             )}
@@ -2546,6 +3531,69 @@ export const AdminView: React.FC<AdminViewProps> = ({
           onClose={() => setBlockingUser(null)}
           onConfirm={onToggleUserBlock}
         />
+      )}
+
+      {/* INLINE DELETE HISTORY CONFIRMATION MODAL */}
+      {deleteConfirm && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#0B2A4A]/55 backdrop-blur-xs p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full sm:max-w-md bg-white border border-[#D9E8F7] rounded-t-3xl sm:rounded-2xl p-6 shadow-xl space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="w-10 h-10 rounded-xl bg-red-50 border border-red-200 text-red-600 flex items-center justify-center shrink-0">
+                  <Trash2 className="w-5 h-5" />
+                </span>
+                <h2 className="text-base font-extrabold text-[#0B2A4A]">
+                  {deleteConfirm.title}
+                </h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Close delete confirmation"
+                onClick={() => setDeleteConfirm(null)}
+                className="min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center text-[#526A84] hover:bg-[#EEF6FE] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs sm:text-sm text-[#526A84] leading-relaxed">
+              {deleteConfirm.description}
+            </p>
+
+            {deleteConfirm.warning && (
+              <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2.5 text-xs font-semibold text-amber-800">
+                {deleteConfirm.warning}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setDeleteConfirm(null)}
+                className="min-h-[42px] rounded-xl border border-[#D9E8F7] text-xs font-bold text-[#526A84] cursor-pointer"
+              >
+                বাতিল করুন
+              </button>
+              <button
+                type="button"
+                disabled={isProcessing}
+                onClick={async () => {
+                  const action = deleteConfirm.onConfirm;
+                  setDeleteConfirm(null);
+                  await action();
+                }}
+                className="min-h-[42px] rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {deleteConfirm.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
