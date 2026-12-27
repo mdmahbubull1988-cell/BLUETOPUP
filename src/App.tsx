@@ -142,6 +142,7 @@ import {
 import { hashUserPassword } from './utils/passwordCrypto';
 import {
   formatDepositRefLabel,
+  getEffectivePhoneLast3Fee,
   parsePhoneLast3Code,
 } from './utils/depositVerification';
 import type {
@@ -5289,7 +5290,16 @@ export default function App() {
 
         {activeTab === 'tutorial' && (
           <Suspense fallback={<TabLoadingFallback />}>
-            <TutorialView videos={tutorialVideos} />
+            <TutorialView
+              videos={tutorialVideos}
+              phoneLast3Fee={getEffectivePhoneLast3Fee(storeSettings)}
+              onOpenAuth={() => openAuthModal('register')}
+              onGoToAddMoney={() => handleNavigate('addmoney')}
+              onGoToOrder={() => handleNavigate('home')}
+              onGoToSpin={() => handleNavigate('spin')}
+              onNavigate={(tab) => handleNavigate(tab)}
+              onOpenAiSupport={() => setAiSupportOpen(true)}
+            />
           </Suspense>
         )}
 

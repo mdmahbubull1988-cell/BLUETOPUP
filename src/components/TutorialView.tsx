@@ -1,39 +1,168 @@
-import React, { useState } from 'react';
-import { Play, Video, X } from 'lucide-react';
-import { TUTORIAL_GUIDES } from '../data/catalog';
-import type { TutorialGuide, TutorialVideo } from '../types';
+import React, { useRef, useState } from 'react';
+import { toJpeg } from 'html-to-image';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Download,
+  Loader2,
+  Maximize2,
+  Play,
+  Sparkles,
+  Video,
+  X,
+} from 'lucide-react';
+import type { AppTab, TutorialVideo } from '../types';
 import { parseTutorialVideoUrl } from '../utils/videoEmbed';
 import { useBackHandler } from '../utils/mobileBackHandler';
+import {
+  APP_GUIDE_SCREENS,
+  type GuideCategory,
+  type GuideScreenSpec,
+} from './AppGuideScreens';
+
+type FilterTab = 'all' | GuideCategory;
 
 interface TutorialViewProps {
   videos?: TutorialVideo[];
+  phoneLast3Fee?: number;
+  onOpenAuth?: () => void;
+  onGoToAddMoney?: () => void;
+  onGoToOrder?: () => void;
+  onGoToSpin?: () => void;
+  onNavigate?: (tab: AppTab) => void;
+  onOpenAiSupport?: () => void;
 }
 
-export const TutorialView: React.FC<TutorialViewProps> = ({ videos = [] }) => {
-  const [activeGuide, setActiveGuide] = useState<TutorialGuide | null>(null);
+export const TutorialView: React.FC<TutorialViewProps> = ({
+  videos = [],
+  phoneLast3Fee = 2,
+  onOpenAuth,
+  onGoToAddMoney,
+  onGoToOrder,
+  onGoToSpin,
+  onNavigate,
+  onOpenAiSupport,
+}) => {
+  const [filter, setFilter] = useState<FilterTab>('all');
   const [activeVideo, setActiveVideo] = useState<TutorialVideo | null>(null);
+  const [previewIdx, setPreviewIdx] = useState<number | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [downloadedId, setDownloadedId] = useState<string | null>(null);
+
+  const cardScreenRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   useBackHandler(Boolean(activeVideo), () => setActiveVideo(null), 45);
-  useBackHandler(Boolean(activeGuide), () => setActiveGuide(null), 45);
+  useBackHandler(previewIdx !== null, () => setPreviewIdx(null), 46);
 
   const activeParsedVideo = activeVideo
     ? parseTutorialVideoUrl(activeVideo.videoUrl)
     : null;
 
+  const visibleScreens =
+    filter === 'all'
+      ? APP_GUIDE_SCREENS
+      : APP_GUIDE_SCREENS.filter((s) => s.category === filter);
+
+  const activePreviewScreen: GuideScreenSpec | null =
+    previewIdx !== null ? visibleScreens[previewIdx] ?? null : null;
+
+  const handleDownloadJpg = async (screen: GuideScreenSpec) => {
+    const node = cardScreenRefs.current[screen.id];
+    if (!node || downloadingId) return;
+    setDownloadingId(screen.id);
+    try {
+      const dataUrl = await toJpeg(node, {
+        quality: 0.94,
+        pixelRatio: 3,
+        backgroundColor: '#FFFFFF',
+        cacheBust: true,
+      });
+      const link = document.createElement('a');
+      link.download = `bluetopup-${screen.fileSlug}.jpg`;
+      link.href = dataUrl;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setDownloadedId(screen.id);
+      window.setTimeout(() => {
+        setDownloadedId((curr) => (curr === screen.id ? null : curr));
+      }, 2000);
+    } catch {
+      // Fallback: open lightbox if browser restricts export
+      const idx = visibleScreens.findIndex((s) => s.id === screen.id);
+      if (idx >= 0) setPreviewIdx(idx);
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
+  const handleScreenAction = (screen: GuideScreenSpec) => {
+    setPreviewIdx(null);
+    if (screen.targetAction === 'auth') {
+      onOpenAuth?.();
+    } else if (screen.targetAction === 'addmoney') {
+      onGoToAddMoney?.();
+    } else if (screen.targetAction === 'spin') {
+      onGoToSpin?.();
+    } else if (screen.targetAction === 'home') {
+      onGoToOrder?.();
+    } else if (screen.targetAction && onNavigate) {
+      onNavigate(screen.targetAction);
+    }
+  };
+
+  const filterTabs: Array<{ id: FilterTab; label: string }> = [
+    { id: 'all', label: `সব ছবি (${APP_GUIDE_SCREENS.length})` },
+    { id: 'login', label: 'লগইন' },
+    { id: 'addmoney', label: 'টাকা অ্যাড' },
+    { id: 'order', label: 'অর্ডার' },
+    { id: 'giveaway', label: 'গিভওয়ে' },
+  ];
+
   return (
-    <div className="space-y-6 pb-8">
-      <div>
-        <h1 className="text-xl font-bold text-[#0B2A4A]">Tutorials</h1>
-        <p className="text-xs text-[#526A84]">
-          সহজ ধাপে টপ-আপ, ওয়ালেট রিচার্জ ও অর্ডার করার ভিডিও ও নির্দেশিকা
+    <div className="space-y-5 pb-10">
+      {/* Page Header */}
+      <div className="space-y-1">
+        <h1 className="text-xl sm:text-2xl font-bold text-[#0B2A4A]">
+          অ্যাপ গাইড স্ক্রিনশট ও ভিডিও
+        </h1>
+        <p className="text-xs sm:text-sm text-[#526A84]">
+          ঠিক এই অ্যাপের মতোই প্রতিটি পেজের ছবি দেখে সহজে লগইন, টাকা অ্যাড, অর্ডার ও গিভওয়ে শিখুন—চাইলে JPG ডাউনলোডও করতে পারবেন
         </p>
       </div>
 
-      {/* Dynamic Admin-Managed Tutorial Videos */}
-      {videos.length > 0 && (
+      {/* Mobile-Friendly Filter Tabs */}
+      <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div className="inline-flex bg-[#E6F0FB] p-1 rounded-xl gap-1 shrink-0">
+          {filterTabs.map((tab) => {
+            const active = filter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setFilter(tab.id);
+                  setPreviewIdx(null);
+                }}
+                className={`min-h-[40px] px-3.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-white text-[#1472D6] shadow-xs'
+                    : 'text-[#526A84] hover:text-[#0B2A4A]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Dynamic Admin-Uploaded Tutorial Videos */}
+      {videos.length > 0 && filter === 'all' && (
         <section className="space-y-3">
           <div className="flex items-center gap-2">
-            <Video className="w-4 h-4 text-[#1472D6]" />
+            <Video className="w-4.5 h-4.5 text-[#1472D6]" />
             <h2 className="text-base font-extrabold text-[#0B2A4A]">
               ভিডিও টিউটোরিয়াল ({videos.length})
             </h2>
@@ -65,7 +194,7 @@ export const TutorialView: React.FC<TutorialViewProps> = ({ videos = [] }) => {
                     )}
 
                     <div className="absolute inset-0 bg-black/25 group-hover:bg-black/35 transition-colors flex items-center justify-center">
-                      <div className="w-14 h-14 rounded-full bg-white/90 text-[#1472D6] flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
+                      <div className="w-14 h-14 rounded-full bg-white/95 text-[#1472D6] flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
                         <Play className="w-6 h-6 fill-[#1472D6] ml-0.5" />
                       </div>
                     </div>
@@ -92,48 +221,187 @@ export const TutorialView: React.FC<TutorialViewProps> = ({ videos = [] }) => {
         </section>
       )}
 
-      {/* Built-in Step-by-Step Guide Cards */}
-      <section className="space-y-3">
-        {videos.length > 0 && (
-          <h2 className="text-base font-extrabold text-[#0B2A4A]">
-            ধাপে ধাপে নির্দেশিকা
-          </h2>
-        )}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {TUTORIAL_GUIDES.map((guide) => (
-            <button
-              key={guide.id}
-              type="button"
-              onClick={() => setActiveGuide(guide)}
-              className="text-left bg-white border border-[#D9E8F7] rounded-2xl overflow-hidden shadow-xs hover:border-[#8CC0F2] transition-colors cursor-pointer"
-            >
-              <div
-                className="relative h-44 p-5 flex flex-col justify-between"
-                style={{
-                  background: `linear-gradient(135deg, ${guide.gradientFrom}, ${guide.gradientTo})`,
-                }}
-              >
-                <span className="text-xs font-semibold text-white/90 font-mono-num">
-                  Guide · {guide.duration}
-                </span>
+      {/* 12-Screen App Gallery Grid (Matches Attached Reference Design) */}
+      <section className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+        {visibleScreens.map((screen, idx) => {
+          const isBusy = downloadingId === screen.id;
+          const isDone = downloadedId === screen.id;
 
-                <div className="w-12 h-12 rounded-2xl bg-white/20 backdrop-blur-xs border border-white/30 flex items-center justify-center text-white self-center">
-                  <Play className="w-5 h-5 fill-white" />
+          return (
+            <article
+              key={screen.id}
+              className="bg-white border border-[#D9E8F7] rounded-2xl p-2 sm:p-2.5 shadow-xs flex flex-col gap-2.5 hover:border-[#8CC0F2] transition-colors"
+            >
+              {/* Full Portrait App Screen (tap to zoom) */}
+              <button
+                type="button"
+                onClick={() => setPreviewIdx(idx)}
+                aria-label={`${screen.numberBn}. ${screen.title} বড় করে দেখুন`}
+                className="relative w-full aspect-[9/17] rounded-xl overflow-hidden border border-[#DCEAF8] text-left cursor-pointer group focus:outline-none focus:ring-2 focus:ring-[#1472D6]/30"
+              >
+                <div
+                  ref={(el) => {
+                    cardScreenRefs.current[screen.id] = el;
+                  }}
+                  className="w-full h-full"
+                >
+                  {screen.render(phoneLast3Fee)}
                 </div>
 
-                <p className="text-base font-bold text-white">{guide.title}</p>
-              </div>
+                <span
+                  aria-hidden="true"
+                  className="absolute top-2 right-2 w-6 h-6 rounded-lg bg-[#0B2A4A]/65 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                >
+                  <Maximize2 className="w-3.5 h-3.5" />
+                </span>
+              </button>
 
-              <div className="p-4">
-                <h2 className="font-bold text-sm text-[#0B2A4A]">{guide.title}</h2>
-                <p className="text-xs text-[#526A84] mt-1 leading-relaxed">
-                  {guide.subtitle}
+              {/* Caption */}
+              <div className="px-0.5 space-y-0.5 flex-1">
+                <h2 className="text-[11px] sm:text-xs font-extrabold text-[#0B2A4A] leading-snug line-clamp-2">
+                  {screen.numberBn}. {screen.title}
+                </h2>
+                <p className="text-[10px] sm:text-[11px] text-[#526A84] leading-snug line-clamp-2">
+                  {screen.subtitle}
                 </p>
               </div>
-            </button>
-          ))}
-        </div>
+
+              {/* Download JPG Button */}
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => void handleDownloadJpg(screen)}
+                className="w-full min-h-[38px] sm:min-h-[40px] rounded-xl bg-[#1472D6] hover:bg-[#0E5CB5] disabled:opacity-65 text-white text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-2xs"
+              >
+                {isBusy ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    তৈরি হচ্ছে...
+                  </>
+                ) : isDone ? (
+                  <>
+                    <Check className="w-3.5 h-3.5" />
+                    ডাউনলোড হয়েছে
+                  </>
+                ) : (
+                  <>
+                    <Download className="w-3.5 h-3.5" />
+                    ডাউনলোড JPG
+                  </>
+                )}
+              </button>
+            </article>
+          );
+        })}
       </section>
+
+      {/* AI Support Helper Card */}
+      {onOpenAiSupport && (
+        <div className="bg-[#EEF6FE] border border-[#CFE3F9] rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-white text-[#1472D6] flex items-center justify-center shrink-0 shadow-xs">
+              <Sparkles className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-[#0B2A4A]">
+                তারপরও কোনো ধাপ বুঝতে সমস্যা হচ্ছে?
+              </h3>
+              <p className="text-xs text-[#526A84] mt-0.5">
+                AI সাপোর্টে জিজ্ঞাসা করুন—সহজ বাংলায় সাথে সাথে উত্তর পাবেন।
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenAiSupport}
+            className="min-h-[44px] px-4 rounded-xl bg-white border border-[#CFE3F9] hover:bg-[#F5FAFF] text-[#1472D6] text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+          >
+            <Sparkles className="w-4 h-4" />
+            AI সাপোর্ট খুলুন
+          </button>
+        </div>
+      )}
+
+      {/* Fullscreen Screenshot Lightbox */}
+      {activePreviewScreen && previewIdx !== null && (
+        <div
+          className="fixed inset-0 z-[70] bg-[#061A33]/85 backdrop-blur-xs flex flex-col items-center justify-center p-3 sm:p-6"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${activePreviewScreen.numberBn}. ${activePreviewScreen.title}`}
+        >
+          <div className="w-full max-w-sm flex items-center justify-between text-white mb-2.5 px-1">
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-extrabold truncate">
+                {activePreviewScreen.numberBn}. {activePreviewScreen.title}
+              </p>
+              <p className="text-[11px] text-[#CBE4FF] font-mono-num">
+                {previewIdx + 1} / {visibleScreens.length}
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-label="Close preview"
+              onClick={() => setPreviewIdx(null)}
+              className="min-w-[40px] min-h-[40px] rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="relative w-full max-w-[300px] aspect-[9/17] max-h-[68vh] rounded-2xl overflow-hidden border-2 border-white/25 shadow-2xl bg-white">
+            {activePreviewScreen.render(phoneLast3Fee)}
+          </div>
+
+          <div className="w-full max-w-sm mt-3 space-y-2">
+            <p className="text-xs text-center text-[#DCEEFF]">
+              {activePreviewScreen.subtitle}
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setPreviewIdx((curr) =>
+                    curr === null
+                      ? 0
+                      : (curr - 1 + visibleScreens.length) % visibleScreens.length
+                  )
+                }
+                className="min-h-[42px] rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" /> আগেরটি
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleDownloadJpg(activePreviewScreen)}
+                className="min-h-[42px] rounded-xl bg-[#1472D6] hover:bg-[#0E5CB5] text-white text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <Download className="w-4 h-4" /> JPG
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setPreviewIdx((curr) =>
+                    curr === null ? 0 : (curr + 1) % visibleScreens.length
+                  )
+                }
+                className="min-h-[42px] rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+              >
+                পরেরটি <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+            {activePreviewScreen.actionLabel && (
+              <button
+                type="button"
+                onClick={() => handleScreenAction(activePreviewScreen)}
+                className="w-full min-h-[42px] rounded-xl bg-white text-[#0B2A4A] text-xs font-extrabold cursor-pointer hover:bg-[#EEF6FE] transition-colors"
+              >
+                {activePreviewScreen.actionLabel}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Video Player Modal */}
       {activeVideo && activeParsedVideo && (
@@ -187,66 +455,6 @@ export const TutorialView: React.FC<TutorialViewProps> = ({ videos = [] }) => {
                 />
               )}
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Step-by-Step Guide Modal */}
-      {activeGuide && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#0B2A4A]/45 backdrop-blur-xs p-0 sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="tutorial-modal-title"
-        >
-          <div className="w-full sm:max-w-lg bg-white border border-[#D9E8F7] rounded-t-3xl sm:rounded-2xl p-6 shadow-xl">
-            <div className="w-10 h-1.5 bg-[#D9E8F7] rounded-full mx-auto mb-4 sm:hidden" />
-
-            <div className="flex items-start justify-between gap-3 mb-4">
-              <div>
-                <p className="text-xs font-semibold text-[#1472D6]">
-                  Step-by-Step Guide · {activeGuide.duration}
-                </p>
-                <h3
-                  id="tutorial-modal-title"
-                  className="text-lg font-bold text-[#0B2A4A] mt-0.5"
-                >
-                  {activeGuide.title}
-                </h3>
-              </div>
-              <button
-                type="button"
-                aria-label="Close guide"
-                onClick={() => setActiveGuide(null)}
-                className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-[#526A84] hover:bg-[#EEF6FE] cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <ol className="space-y-3 mb-5">
-              {activeGuide.steps.map((step, idx) => (
-                <li
-                  key={idx}
-                  className="flex items-start gap-3 p-3 rounded-xl bg-[#F5FAFF] border border-[#E3EEF9]"
-                >
-                  <span className="w-6 h-6 rounded-full bg-[#1472D6] text-white text-xs font-bold flex items-center justify-center shrink-0">
-                    {idx + 1}
-                  </span>
-                  <span className="text-xs sm:text-sm text-[#0B2A4A] leading-relaxed">
-                    {step}
-                  </span>
-                </li>
-              ))}
-            </ol>
-
-            <button
-              type="button"
-              onClick={() => setActiveGuide(null)}
-              className="w-full min-h-[44px] rounded-xl bg-[#1472D6] text-white font-bold text-sm hover:bg-[#0E5CB5] transition-colors cursor-pointer"
-            >
-              Got It
-            </button>
           </div>
         </div>
       )}
