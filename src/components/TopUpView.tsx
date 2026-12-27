@@ -71,6 +71,7 @@ interface TopUpViewProps {
   isSubmitting: boolean;
   onBack: () => void;
   onGoToAddMoney: () => void;
+  onOpenAdminChat?: () => void;
   onRequireSignIn: () => void;
   onLookupPlayerUid: (uid: string, region: string) => Promise<PlayerLookupResult>;
   onSubmitOrder: (payload: {
@@ -132,6 +133,7 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
   isSubmitting,
   onBack,
   onGoToAddMoney,
+  onOpenAdminChat,
   onRequireSignIn,
   onLookupPlayerUid,
   onSubmitOrder,
@@ -1463,17 +1465,34 @@ export const TopUpView: React.FC<TopUpViewProps> = ({
               <div className="shrink-0 bg-white border-t border-[#E8F1FA] px-4 sm:px-5 py-3.5 pb-safe">
                 {sheetStep === 'form' ? (
                   insufficientBalance ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        closeOrderSheet();
-                        onGoToAddMoney();
-                      }}
-                      className="w-full min-h-[48px] rounded-xl bg-[#0B2A4A] hover:bg-[#0F355C] text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
-                    >
-                      <Wallet className="w-4 h-4" />
-                      ওয়ালেটে টাকা যোগ করুন (৳{selectedPrice - balance})
-                    </button>
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closeOrderSheet();
+                          onGoToAddMoney();
+                        }}
+                        className="w-full min-h-[48px] rounded-xl bg-[#0B2A4A] hover:bg-[#0F355C] text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                      >
+                        <Wallet className="w-4 h-4" />
+                        ওয়ালেটে টাকা যোগ করুন (৳{selectedPrice - balance})
+                      </button>
+                      <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11px] text-[#526A84]">
+                        <span>নিজের বিকাশ/নগদ নেই? দোকান বা বন্ধুর TrxID দিয়েও পারবেন</span>
+                        {onOpenAdminChat && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              closeOrderSheet();
+                              onOpenAdminChat();
+                            }}
+                            className="font-bold text-[#1472D6] hover:underline cursor-pointer"
+                          >
+                            অ্যাডমিনের সাহায্য নিন
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   ) : (
                     <button
                       type="submit"

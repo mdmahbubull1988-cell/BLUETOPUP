@@ -257,6 +257,7 @@ export interface StoreSettings {
   googleTagId?: string;
   minWithdrawAmount: number;
   withdrawFee: number;
+  phoneLast3Fee?: number;
   autoDepositEnabled?: boolean;
   autoApproveMax?: number;
   autoDepositMethods?: {

@@ -112,6 +112,7 @@ export const AdminAdsPanel: React.FC<AdminAdsPanelProps> = ({
         androidAppNote: settings.androidAppNote || '',
         minWithdrawAmount: settings.minWithdrawAmount,
         withdrawFee: settings.withdrawFee,
+        phoneLast3Fee: settings.phoneLast3Fee ?? 2,
         adEnabled,
         adTitle: adTitle.trim().slice(0, 100),
         adSubtitle: adSubtitle.trim().slice(0, 200),

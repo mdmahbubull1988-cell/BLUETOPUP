@@ -140,6 +140,10 @@ import {
   phoneToAuthEmail,
 } from './utils/customerTier';
 import { hashUserPassword } from './utils/passwordCrypto';
+import {
+  formatDepositRefLabel,
+  parsePhoneLast3Code,
+} from './utils/depositVerification';
 import type {
   AdminAuditLog,
   AdminRole,
@@ -1362,7 +1366,7 @@ export default function App() {
           }
           sendAdminBrowserNotification(
             `নতুন ডিপোজিট: ৳${d.amount} (${d.method})`,
-            `TrxID: ${d.trxId} · ${d.userName || 'কাস্টমার'}`,
+            `${formatDepositRefLabel(d.trxId, d.amount)} · ${d.userName || 'কাস্টমার'}`,
             { tag: `btu-deposit-${d.id}`, urgent: true }
           );
           showToast(`নতুন ডিপোজিট এসেছে: ৳${d.amount} (${d.method})`);
@@ -2110,23 +2114,25 @@ export default function App() {
       showToast(
         'পেমেন্ট মিললে কয়েক সেকেন্ডে ব্যালেন্সে যোগ হবে, না হলে অ্যাডমিন যাচাই করবে।'
       );
-      // Trigger B: ask server to check if matching SMS already arrived (silently skipped if disabled/503)
+      // Trigger B: only ask server to auto-match real TrxID deposits (skip phone last-3-digit codes)
       if (firebaseUser) {
-        void firebaseUser
-          .getIdToken()
-          .then((idToken) =>
-            fetch('/api/deposit-created', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${idToken}`,
-              },
-              body: JSON.stringify({ depositId }),
-            })
-          )
-          .catch(() => {
-            // Non-blocking: 60s safety sweep or manual admin approval handles it
-          });
+        if (!parsePhoneLast3Code(cleanTrx).isPhoneLast3) {
+          void firebaseUser
+            .getIdToken()
+            .then((idToken) =>
+              fetch('/api/deposit-created', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${idToken}`,
+                },
+                body: JSON.stringify({ depositId }),
+              })
+            )
+            .catch(() => {
+              // Non-blocking: 60s safety sweep or manual admin approval handles it
+            });
+        }
         void notifyAdminServerAlert('deposit', depositId);
       }
       return { ok: true };
@@ -2439,6 +2445,13 @@ export default function App() {
       });
       showToast('অ্যাডমিন সেটিংস সফলভাবে সেভ হয়েছে!');
     } catch (error) {
+      const code = (error as { code?: string })?.code || '';
+      if (code === 'permission-denied' && 'phoneLast3Fee' in next) {
+        showToast(
+          'নতুন "শেষ ৩ ডিজিট চার্জ" সেটিং সেভ করতে Firebase Console-এ আপডেট করা firestore.rules পেস্ট করে Publish করুন।'
+        );
+        return;
+      }
       handleFirestoreError(error, OperationType.WRITE, 'settings/storeConfig');
     }
   };
@@ -2565,9 +2578,10 @@ export default function App() {
           lastTxId: deposit.id,
           updatedAt: serverTimestamp(),
         });
+        const refText = formatDepositRefLabel(deposit.trxId, deposit.amount);
         const desc = isSmsAuto
-          ? `${deposit.method} অটো SMS ভেরিফায়েড (TrxID: ${deposit.trxId})`
-          : `${deposit.method} অ্যাড মানি (TrxID: ${deposit.trxId})`;
+          ? `${deposit.method} অটো SMS ভেরিফায়েড (${refText})`
+          : `${deposit.method} অ্যাড মানি (${refText})`;
         batch.set(doc(db, 'transactions', txId), {
           id: txId,
           userId: deposit.userId,
@@ -2581,7 +2595,7 @@ export default function App() {
       await batch.commit();
       void writeAuditLog(
         approve ? 'deposit_approved' : 'deposit_rejected',
-        `ডিপোজিট ${approve ? 'অনুমোদিত' : 'বাতিল'}: ${deposit.method} ৳${deposit.amount} (TrxID: ${deposit.trxId})`,
+        `ডিপোজিট ${approve ? 'অনুমোদিত' : 'বাতিল'}: ${deposit.method} ৳${deposit.amount} (${formatDepositRefLabel(deposit.trxId, deposit.amount)})`,
         deposit.id
       );
       showToast(
@@ -4605,7 +4619,7 @@ export default function App() {
             id: d.id,
             method: d.method,
             amount: Number(d.amount || 0),
-            trxId: d.trxId,
+            trxId: formatDepositRefLabel(d.trxId, Number(d.amount || 0)),
             status: d.status,
             createdAtText: fmtDate(d.createdAt),
           }))
@@ -5143,6 +5157,7 @@ export default function App() {
             isSubmitting={isSubmitting}
             onBack={() => handleNavigate('home')}
             onGoToAddMoney={() => handleNavigate('addmoney')}
+            onOpenAdminChat={() => setSupportChatOpen(true)}
             onRequireSignIn={() => openAuthModal('register')}
             onLookupPlayerUid={async (targetUid: string, region: string): Promise<PlayerLookupResult> => {
               const cleaned = targetUid.trim();
@@ -5265,6 +5280,9 @@ export default function App() {
               onSubmitDeposit={handleSubmitDeposit}
               onSubmitWithdrawal={handleSubmitWithdrawal}
               onCancelWithdrawal={handleCancelWithdrawal}
+              customerName={profile?.displayName || firebaseUser?.displayName || ''}
+              onOpenAdminChat={() => setSupportChatOpen(true)}
+              onOpenSpin={() => handleNavigate('spin')}
             />
           </Suspense>
         )}

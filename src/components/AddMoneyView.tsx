@@ -6,17 +6,23 @@ import {
   Ban,
   Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Copy,
+  Gift,
   Hourglass,
   Loader2,
   Lock,
+  MessageCircle,
   ReceiptText,
+  Share2,
+  Store,
   Wallet,
   X,
   XCircle,
 } from 'lucide-react';
 import {
+  formatWhatsAppUrl,
   getEffectivePaymentAccounts,
   PAYMENT_METHOD_META,
 } from '../data/catalog';
@@ -30,6 +36,12 @@ import type {
   WalletWithdrawal,
 } from '../types';
 import { PaymentMethodMark } from './GameArtwork';
+import {
+  buildPhoneLast3Code,
+  formatDepositRefLabel,
+  getEffectivePhoneLast3Fee,
+  parsePhoneLast3Code,
+} from '../utils/depositVerification';
 
 interface AddMoneyViewProps {
   isSignedIn: boolean;
@@ -56,6 +68,9 @@ interface AddMoneyViewProps {
     amount: number;
   }) => Promise<boolean>;
   onCancelWithdrawal: (withdrawal: WalletWithdrawal) => Promise<void>;
+  customerName?: string;
+  onOpenAdminChat?: () => void;
+  onOpenSpin?: () => void;
 }
 
 const PRESET_AMOUNTS = [100, 200, 500, 1000];
@@ -103,12 +118,19 @@ export const AddMoneyView: React.FC<AddMoneyViewProps> = ({
   onSubmitDeposit,
   onSubmitWithdrawal,
   onCancelWithdrawal,
+  customerName,
+  onOpenAdminChat,
+  onOpenSpin,
 }) => {
   const [mode, setMode] = useState<'deposit' | 'withdraw' | 'ledger'>('deposit');
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
   const [amount, setAmount] = useState<string>('200');
+  const [verifyMode, setVerifyMode] = useState<'trxId' | 'phoneLast3'>('trxId');
   const [trxId, setTrxId] = useState<string>('');
+  const [phoneLast3, setPhoneLast3] = useState<string>('');
   const [copied, setCopied] = useState(false);
+  const [copiedSlip, setCopiedSlip] = useState(false);
+  const [noAccountOpen, setNoAccountOpen] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [lastSubmittedDeposit, setLastSubmittedDeposit] = useState<{
     method: PaymentMethodName;
@@ -202,6 +224,10 @@ export const AddMoneyView: React.FC<AddMoneyViewProps> = ({
 
   const minWithdraw = Math.max(10, storeSettings.minWithdrawAmount || 100);
   const withdrawFee = Math.max(0, storeSettings.withdrawFee ?? 0);
+  const phoneLast3Fee = getEffectivePhoneLast3Fee(storeSettings);
+  const parsedDepositAmount = Math.round(Number(amount) || 0);
+  const depositFeeApplied = verifyMode === 'phoneLast3' ? phoneLast3Fee : 0;
+  const depositNetCredit = Math.max(0, parsedDepositAmount - depositFeeApplied);
   const parsedWithdrawAmt = Math.round(Number(withdrawAmount) || 0);
   const previewNet = Math.max(0, parsedWithdrawAmt - withdrawFee);
 
@@ -221,6 +247,72 @@ export const AddMoneyView: React.FC<AddMoneyViewProps> = ({
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1800);
   };
+
+  const slipAmount = Math.max(0, Math.round(Number(amount) || 0));
+  const cleanCustomerName = (customerName || '').trim();
+  const paymentSlipText = useMemo(() => {
+    if (!activeAccount) return '';
+    const lines = [
+      'BlueTopUp পেমেন্ট রিকোয়েস্ট',
+      `মাধ্যম: ${activeAccount.method} (${activeAccount.accountType})`,
+      `প্রাপক নম্বর: ${activeAccount.number}`,
+      slipAmount > 0 ? `টাকার পরিমাণ: ৳${slipAmount}` : 'টাকার পরিমাণ: (পরিমাণ লিখুন)',
+      cleanCustomerName ? `নাম: ${cleanCustomerName}` : '',
+      '',
+      'অনুগ্রহ করে এই নম্বরে টাকা পাঠিয়ে SMS-এর TrxID আমাকে পাঠিয়ে দিন।',
+    ].filter((line, idx, arr) => line !== '' || (idx > 0 && arr[idx - 1] !== ''));
+    return lines.join('\n');
+  }, [activeAccount, slipAmount, cleanCustomerName]);
+
+  const handleCopyPaymentSlip = async () => {
+    if (!paymentSlipText) return;
+    try {
+      await navigator.clipboard.writeText(paymentSlipText);
+    } catch {
+      // Fallback for older browsers
+      const el = document.createElement('textarea');
+      el.value = paymentSlipText;
+      el.style.position = 'fixed';
+      el.style.opacity = '0';
+      document.body.appendChild(el);
+      el.select();
+      try {
+        document.execCommand('copy');
+      } catch {
+        // ignore
+      }
+      document.body.removeChild(el);
+    }
+    setCopiedSlip(true);
+    window.setTimeout(() => setCopiedSlip(false), 2000);
+  };
+
+  const handleSharePaymentSlip = async () => {
+    if (!paymentSlipText) return;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: 'BlueTopUp পেমেন্ট স্লিপ',
+          text: paymentSlipText,
+        });
+        return;
+      } catch {
+        // User cancelled or share unavailable — fall through to copy
+      }
+    }
+    await handleCopyPaymentSlip();
+  };
+
+  const handleOpenNoAccountHelper = () => {
+    setNoAccountOpen(true);
+    window.setTimeout(() => {
+      document
+        .getElementById('no-mfs-helper-card')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 60);
+  };
+
+  const adminWaUrl = formatWhatsAppUrl(storeSettings.whatsappNumber);
 
   const handleDepositSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -251,27 +343,47 @@ export const AddMoneyView: React.FC<AddMoneyViewProps> = ({
       return;
     }
 
-    const cleanTrx = trxId.trim().toUpperCase();
-    if (!/^[A-Za-z0-9_-]{4,40}$/.test(cleanTrx)) {
-      setFormError('সঠিক Transaction ID দিন (৪–৪০ অক্ষর বা সংখ্যা, কোনো স্পেস ছাড়া)।');
-      return;
+    let finalTrxCode = '';
+    let creditAmount = numericAmount;
+
+    if (verifyMode === 'phoneLast3') {
+      const cleanLast3 = phoneLast3.replace(/\D/g, '');
+      if (!/^\d{3}$/.test(cleanLast3)) {
+        setFormError('যে নম্বর থেকে টাকা পাঠিয়েছেন তার ঠিক শেষ ৩টি সংখ্যা লিখুন (যেমন: 482)।');
+        return;
+      }
+      creditAmount = numericAmount - phoneLast3Fee;
+      if (creditAmount < 10) {
+        setFormError(
+          `ফোনের শেষ ৩ ডিজিট দিয়ে জমা দিলে চার্জ ৳${phoneLast3Fee} কাটা হয়। অনুগ্রহ করে কমপক্ষে ৳${10 + phoneLast3Fee} পাঠান।`
+        );
+        return;
+      }
+      finalTrxCode = buildPhoneLast3Code(cleanLast3, phoneLast3Fee);
+    } else {
+      finalTrxCode = trxId.trim().toUpperCase();
+      if (!/^[A-Za-z0-9_-]{4,40}$/.test(finalTrxCode)) {
+        setFormError('সঠিক Transaction ID দিন (৪–৪০ অক্ষর বা সংখ্যা, কোনো স্পেস ছাড়া)।');
+        return;
+      }
     }
 
     const res = await onSubmitDeposit({
       method: activeAccount.method,
       receiverNumber: activeAccount.number,
-      amount: numericAmount,
-      trxId: cleanTrx,
+      amount: creditAmount,
+      trxId: finalTrxCode,
     });
 
     if (res.ok) {
       setLastSubmittedDeposit({
         method: activeAccount.label || activeAccount.method,
         receiverNumber: activeAccount.number,
-        amount: numericAmount,
-        trxId: cleanTrx,
+        amount: creditAmount,
+        trxId: finalTrxCode,
       });
       setTrxId('');
+      setPhoneLast3('');
     } else if (res.error) {
       setFormError(res.error);
     }
@@ -747,7 +859,7 @@ export const AddMoneyView: React.FC<AddMoneyViewProps> = ({
                             <span className="font-mono-num">৳{dep.amount}</span>
                           </p>
                           <p className="text-xs text-[#526A84] font-mono-num truncate">
-                            TrxID: {dep.trxId}
+                            {formatDepositRefLabel(dep.trxId, dep.amount)}
                             {dep.receiverNumber ? ` · To: ${dep.receiverNumber}` : ''}
                           </p>
                         </div>
@@ -898,8 +1010,11 @@ export const AddMoneyView: React.FC<AddMoneyViewProps> = ({
                   রিকোয়েস্ট সফলভাবে জমা হয়েছে!
                 </p>
                 <p className="text-[#1E4B7A] font-mono-num">
-                  {lastSubmittedDeposit.method} · ৳{lastSubmittedDeposit.amount} · TrxID:{' '}
-                  {lastSubmittedDeposit.trxId}
+                  {lastSubmittedDeposit.method} · ওয়ালেটে যোগ হবে ৳{lastSubmittedDeposit.amount} ·{' '}
+                  {formatDepositRefLabel(
+                    lastSubmittedDeposit.trxId,
+                    lastSubmittedDeposit.amount
+                  )}
                 </p>
                 {lastSubmittedDeposit.receiverNumber && (
                   <p className="text-[#526A84] font-mono-num">
@@ -907,14 +1022,17 @@ export const AddMoneyView: React.FC<AddMoneyViewProps> = ({
                   </p>
                 )}
                 <p className="text-[#526A84]">
-                  উপরের &ldquo;Pending Add Money&rdquo; কার্ডে টাকা যুক্ত হয়েছে; অ্যাডমিন অনুমোদন করলেই সাথে সাথে Available Balance-এ চলে আসবে।
+                  {parsePhoneLast3Code(lastSubmittedDeposit.trxId).isPhoneLast3
+                    ? 'অ্যাডমিন আপনার ফোনের শেষ ৩ ডিজিট মিলিয়ে অনুমোদন করলেই Available Balance-এ টাকা যোগ হবে।'
+                    : 'উপরের "Pending Add Money" কার্ডে টাকা যুক্ত হয়েছে; অ্যাডমিন অনুমোদন করলেই সাথে সাথে Available Balance-এ চলে আসবে।'}
                 </p>
               </div>
             )}
 
             <div className="bg-[#EEF6FE] border border-[#CFE3F9] rounded-2xl p-3.5 text-xs text-[#1E4B7A] leading-relaxed">
               <strong className="text-[#0B4A93] block mb-1">গুরুত্বপূর্ণ নিয়ম:</strong>
-              একটি Transaction ID (TrxID) শুধুমাত্র একবারই ব্যবহার করা যাবে। অ্যাডমিন আপনার TrxID দেখে অনুমোদন করার সাথে সাথে টাকা Available Balance-এ যোগ হবে।
+              একটি Transaction ID (TrxID) একবারই ব্যবহার করা যাবে (সম্পূর্ণ ফ্রি)। আর TrxID না থাকলে যে নম্বর থেকে টাকা পাঠিয়েছেন তার শেষ ৩ ডিজিট দিয়েও জমা দিতে পারবেন
+              {phoneLast3Fee > 0 ? ` (এক্ষেত্রে ৳${phoneLast3Fee} চার্জ কাটা হবে)।` : '।'}
             </div>
           </div>
 
@@ -1045,21 +1163,125 @@ export const AddMoneyView: React.FC<AddMoneyViewProps> = ({
                   />
                 </div>
 
-                <div>
-                  <label
-                    htmlFor="deposit-trx"
-                    className="block text-xs font-bold text-[#0B2A4A] mb-2"
-                  >
-                    Transaction ID (TrxID)
-                  </label>
-                  <input
-                    id="deposit-trx"
-                    type="text"
-                    value={trxId}
-                    onChange={(e) => setTrxId(e.target.value.toUpperCase())}
-                    placeholder="e.g. TRX9A72K8M"
-                    className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl bg-[#F5FAFF] border border-[#D9E8F7] font-mono-num font-bold uppercase text-sm text-[#0B2A4A] placeholder:normal-case placeholder:font-sans placeholder:font-normal focus:outline-none focus:border-[#1E88E5] focus:bg-white"
-                  />
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#0B2A4A]">
+                      পেমেন্ট ভেরিফিকেশন মাধ্যম
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleOpenNoAccountHelper}
+                      className="text-[11px] font-bold text-[#1472D6] hover:underline cursor-pointer"
+                    >
+                      নিজের বিকাশ/নগদ নেই?
+                    </button>
+                  </div>
+
+                  {/* TrxID vs Phone Last 3 Digits Segmented Toggle */}
+                  <div className="grid grid-cols-2 bg-[#E6F0FB] p-1 rounded-xl gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVerifyMode('trxId');
+                        setFormError(null);
+                      }}
+                      className={`min-h-[42px] px-2.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                        verifyMode === 'trxId'
+                          ? 'bg-white text-[#1472D6] shadow-xs'
+                          : 'text-[#526A84] hover:text-[#0B2A4A]'
+                      }`}
+                    >
+                      TrxID দিয়ে (ফ্রি)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVerifyMode('phoneLast3');
+                        setFormError(null);
+                      }}
+                      className={`min-h-[42px] px-2.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                        verifyMode === 'phoneLast3'
+                          ? 'bg-white text-[#1472D6] shadow-xs'
+                          : 'text-[#526A84] hover:text-[#0B2A4A]'
+                      }`}
+                    >
+                      শেষ ৩ ডিজিট{' '}
+                      {phoneLast3Fee > 0 ? `(-৳${phoneLast3Fee})` : '(ফ্রি)'}
+                    </button>
+                  </div>
+
+                  {verifyMode === 'trxId' ? (
+                    <div>
+                      <label
+                        htmlFor="deposit-trx"
+                        className="block text-xs font-bold text-[#0B2A4A] mb-1.5"
+                      >
+                        Transaction ID (TrxID)
+                      </label>
+                      <input
+                        id="deposit-trx"
+                        type="text"
+                        value={trxId}
+                        onChange={(e) => setTrxId(e.target.value.toUpperCase())}
+                        placeholder="e.g. TRX9A72K8M"
+                        className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl bg-[#F5FAFF] border border-[#D9E8F7] font-mono-num font-bold uppercase text-sm text-[#0B2A4A] placeholder:normal-case placeholder:font-sans placeholder:font-normal focus:outline-none focus:border-[#1E88E5] focus:bg-white"
+                      />
+                      <p className="text-[11px] text-[#607790] mt-1.5">
+                        নিজের, দোকানদারের বা বন্ধু/পরিবারের যেকোনো নম্বর থেকে পাঠানো TrxID দিলেই হবে। কোনো অতিরিক্ত চার্জ নেই।
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      <div>
+                        <label
+                          htmlFor="deposit-phone-last3"
+                          className="block text-xs font-bold text-[#0B2A4A] mb-1.5"
+                        >
+                          প্রেরক নম্বরের শেষ ৩ ডিজিট
+                        </label>
+                        <input
+                          id="deposit-phone-last3"
+                          type="tel"
+                          inputMode="numeric"
+                          maxLength={3}
+                          value={phoneLast3}
+                          onChange={(e) =>
+                            setPhoneLast3(e.target.value.replace(/\D/g, '').slice(0, 3))
+                          }
+                          placeholder="যেমন: 482"
+                          className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl bg-[#F5FAFF] border border-[#D9E8F7] font-mono-num font-extrabold text-base tracking-[0.25em] text-[#0B2A4A] placeholder:tracking-normal placeholder:font-sans placeholder:font-normal placeholder:text-sm focus:outline-none focus:border-[#1E88E5] focus:bg-white"
+                        />
+                        <p className="text-[11px] text-[#607790] mt-1.5">
+                          যে ফোন নম্বর থেকে টাকা পাঠানো হয়েছে তার একদম শেষের ৩টি সংখ্যা লিখুন।
+                        </p>
+                      </div>
+
+                      <div className="bg-[#F5FAFF] border border-[#D9E8F7] rounded-xl p-3 text-xs space-y-1.5">
+                        <div className="flex justify-between">
+                          <span className="text-[#526A84]">আপনি পাঠিয়েছেন</span>
+                          <span className="font-mono-num font-bold text-[#0B2A4A]">
+                            ৳{Math.max(0, parsedDepositAmount)}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-[#526A84]">নম্বর ভেরিফিকেশন চার্জ</span>
+                          <span
+                            className={`font-mono-num font-semibold ${
+                              phoneLast3Fee > 0 ? 'text-red-600' : 'text-[#0F8A4D]'
+                            }`}
+                          >
+                            {phoneLast3Fee > 0 ? `- ৳${phoneLast3Fee}` : 'ফ্রি (৳0)'}
+                          </span>
+                        </div>
+                        <div className="flex justify-between pt-1.5 border-t border-[#D9E8F7]">
+                          <span className="font-bold text-[#0B2A4A]">ওয়ালেটে যোগ হবে</span>
+                          <span className="font-mono-num font-extrabold text-[#0F8A4D]">
+                            ৳{depositNetCredit}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {formError && (
@@ -1084,6 +1306,151 @@ export const AddMoneyView: React.FC<AddMoneyViewProps> = ({
                 </button>
               </form>
             )}
+
+            {/* Helper Card for Users Without Personal bKash / Nagad / Rocket */}
+            <div
+              id="no-mfs-helper-card"
+              className="mt-4 bg-white border border-[#D9E8F7] rounded-2xl shadow-xs overflow-hidden"
+            >
+              <button
+                type="button"
+                onClick={() => setNoAccountOpen((prev) => !prev)}
+                aria-expanded={noAccountOpen}
+                className="w-full px-4 sm:px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-[#F5FAFF] transition-colors cursor-pointer min-h-[60px]"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-[#EEF6FE] text-[#1472D6] flex items-center justify-center shrink-0">
+                    <Store className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-[#0B2A4A]">
+                      নিজের বিকাশ / নগদ নেই?
+                    </p>
+                    <p className="text-xs text-[#526A84]">
+                      দোকানদার, বন্ধু বা অ্যাডমিনের সাহায্য নিয়ে সহজেই অর্ডার করুন
+                    </p>
+                  </div>
+                </div>
+                <ChevronDown
+                  className={`w-5 h-5 text-[#526A84] shrink-0 transition-transform duration-200 ${
+                    noAccountOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {noAccountOpen && (
+                <div className="px-4 sm:px-5 pb-5 pt-1 border-t border-[#EEF6FE] space-y-4">
+                  {/* Option 1: Shop / Friend Shareable Payment Slip */}
+                  {activeAccount && (
+                    <div className="space-y-3 pt-2">
+                      <div>
+                        <p className="text-xs font-bold text-[#0B2A4A]">
+                          ১. দোকান বা বন্ধু/পরিবারের নম্বর থেকে পেমেন্ট করুন
+                        </p>
+                        <p className="text-xs text-[#526A84] mt-0.5 leading-relaxed">
+                          নিচের স্লিপটি দোকানদার, বন্ধু বা বড় ভাইকে পাঠান। টাকা পাঠানো হলে তাদের SMS বা স্ক্রিনশট থেকে <strong className="text-[#0B2A4A]">TrxID</strong> নিয়ে উপরের বক্সে বসিয়ে দিন।
+                        </p>
+                      </div>
+
+                      <div className="bg-[#F5FAFF] border border-[#D9E8F7] rounded-xl p-3.5 text-xs text-[#0B2A4A] whitespace-pre-line font-medium leading-relaxed">
+                        {paymentSlipText}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <button
+                          type="button"
+                          onClick={handleCopyPaymentSlip}
+                          className="min-h-[44px] px-3 rounded-xl bg-white border border-[#D9E8F7] hover:bg-[#EEF6FE] text-[#1472D6] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          {copiedSlip ? (
+                            <>
+                              <Check className="w-4 h-4" />
+                              কপি হয়েছে
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-4 h-4" />
+                              স্লিপ কপি করুন
+                            </>
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleSharePaymentSlip}
+                          className="min-h-[44px] px-3 rounded-xl bg-[#1472D6] hover:bg-[#0E5CB5] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <Share2 className="w-4 h-4" />
+                          শেয়ার করুন
+                        </button>
+
+                        <a
+                          href={`https://wa.me/?text=${encodeURIComponent(paymentSlipText)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[44px] px-3 rounded-xl bg-[#0F8A4D] hover:bg-[#0B6F3D] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
+                        >
+                          <MessageCircle className="w-4 h-4" />
+                          WhatsApp-এ পাঠান
+                        </a>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Option 2: Direct Admin Support */}
+                  <div className="pt-3 border-t border-[#EEF6FE] space-y-2.5">
+                    <div>
+                      <p className="text-xs font-bold text-[#0B2A4A]">
+                        ২. সরাসরি অ্যাডমিনের সাহায্য নিন
+                      </p>
+                      <p className="text-xs text-[#526A84] mt-0.5 leading-relaxed">
+                        অন্য কোনোভাবে (যেমন ব্যাংক, মোবাইল রিচার্জ বা ক্যাশ) পেমেন্ট করতে চাইলে সরাসরি মেসেজ করুন।
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {onOpenAdminChat && (
+                        <button
+                          type="button"
+                          onClick={onOpenAdminChat}
+                          className="min-h-[44px] px-3.5 rounded-xl bg-[#EEF6FE] hover:bg-[#DCEBFC] text-[#0B4A93] text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                        >
+                          <MessageCircle className="w-4 h-4" />
+                          অ্যাডমিনকে লাইভ মেসেজ দিন
+                        </button>
+                      )}
+                      <a
+                        href={adminWaUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-h-[44px] px-3.5 rounded-xl bg-white border border-[#D9E8F7] hover:bg-[#F5FAFF] text-[#0B2A4A] text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors"
+                      >
+                        <MessageCircle className="w-4 h-4 text-[#0F8A4D]" />
+                        WhatsApp সাপোর্ট
+                      </a>
+                    </div>
+                  </div>
+
+                  {/* Option 3: Giveaway / Spin */}
+                  {onOpenSpin && (
+                    <div className="pt-3 border-t border-[#EEF6FE] flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Gift className="w-4.5 h-4.5 text-[#1472D6] shrink-0" />
+                        <p className="text-xs text-[#526A84]">
+                          বিকাশ/নগদ ছাড়াই <strong className="text-[#0B2A4A]">গিভওয়ে / স্পিন</strong> থেকে ব্যালেন্স জিততে পারেন।
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={onOpenSpin}
+                        className="min-h-[40px] px-3 rounded-xl bg-[#EEF6FE] hover:bg-[#DCEBFC] text-[#1472D6] text-xs font-bold shrink-0 cursor-pointer transition-colors"
+                      >
+                        দেখুন
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
         )

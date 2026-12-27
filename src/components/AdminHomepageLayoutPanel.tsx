@@ -870,26 +870,24 @@ export const AdminHomepageLayoutPanel: React.FC<AdminHomepageLayoutPanelProps> =
                       }`}
                     >
                       <div
-                        className="p-3 text-white min-h-[92px] flex flex-col justify-between relative"
-                        style={{
-                          background: `linear-gradient(135deg, ${banner.from}, ${banner.to})`,
-                        }}
+                        className="p-3 text-white min-h-[104px] flex flex-col justify-between relative"
+                        style={
+                          banner.imageUrl
+                            ? undefined
+                            : {
+                                background: `linear-gradient(135deg, ${banner.from}, ${banner.to})`,
+                              }
+                        }
                       >
                         {banner.imageUrl && (
-                          <>
-                            <img
-                              src={banner.imageUrl}
-                              alt={banner.title}
-                              loading="lazy"
-                              decoding="async"
-                              referrerPolicy="no-referrer"
-                              className="absolute inset-0 w-full h-full object-cover"
-                            />
-                            <div
-                              aria-hidden="true"
-                              className="absolute inset-0 bg-gradient-to-r from-[#061A33]/90 via-[#0B2A4A]/60 to-[#0B2A4A]/20"
-                            />
-                          </>
+                          <img
+                            src={banner.imageUrl}
+                            alt={banner.title || 'Banner'}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            className="absolute inset-0 w-full h-full object-cover"
+                          />
                         )}
                         <div className="relative z-10 flex items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5">
@@ -899,11 +897,11 @@ export const AdminHomepageLayoutPanel: React.FC<AdminHomepageLayoutPanelProps> =
                                 startPointerDrag(e, group, idx, banner.title)
                               }
                               aria-label="ব্যানার ড্র্যাগ করুন"
-                              className="w-7 h-7 rounded-lg bg-black/40 hover:bg-black/60 text-white flex items-center justify-center cursor-grab active:cursor-grabbing touch-none"
+                              className="w-7 h-7 rounded-lg bg-black/50 hover:bg-black/70 text-white flex items-center justify-center cursor-grab active:cursor-grabbing touch-none"
                             >
                               <GripVertical className="w-4 h-4" />
                             </button>
-                            <span className="px-2 py-0.5 rounded-md bg-white/90 text-[#0B2A4A] font-mono-num text-[10px] font-extrabold">
+                            <span className="px-2 py-0.5 rounded-md bg-white/95 text-[#0B2A4A] font-mono-num text-[10px] font-extrabold shadow-xs">
                               #{idx + 1}
                             </span>
                           </div>
@@ -913,7 +911,7 @@ export const AdminHomepageLayoutPanel: React.FC<AdminHomepageLayoutPanelProps> =
                               disabled={idx === 0}
                               onClick={() => applyReorder(group, idx, idx - 1)}
                               aria-label="আগে নিন"
-                              className="w-7 h-7 rounded-lg bg-black/40 hover:bg-black/60 text-white flex items-center justify-center disabled:opacity-30 cursor-pointer"
+                              className="w-7 h-7 rounded-lg bg-black/50 hover:bg-black/70 text-white flex items-center justify-center disabled:opacity-30 cursor-pointer"
                             >
                               <ArrowLeft className="w-3.5 h-3.5" />
                             </button>
@@ -922,20 +920,22 @@ export const AdminHomepageLayoutPanel: React.FC<AdminHomepageLayoutPanelProps> =
                               disabled={idx === draftBanners.length - 1}
                               onClick={() => applyReorder(group, idx, idx + 1)}
                               aria-label="পরে নিন"
-                              className="w-7 h-7 rounded-lg bg-black/40 hover:bg-black/60 text-white flex items-center justify-center disabled:opacity-30 cursor-pointer"
+                              className="w-7 h-7 rounded-lg bg-black/50 hover:bg-black/70 text-white flex items-center justify-center disabled:opacity-30 cursor-pointer"
                             >
                               <ArrowRight className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         </div>
-                        <div className="relative z-10 mt-2">
-                          <p className="text-[10px] text-[#CBE4FF] truncate">
-                            {banner.subtitle}
-                          </p>
-                          <p className="text-xs font-extrabold truncate">
-                            {banner.title}
-                          </p>
-                        </div>
+                        {!banner.imageUrl && (
+                          <div className="relative z-10 mt-2">
+                            <p className="text-[10px] text-[#CBE4FF] truncate">
+                              {banner.subtitle}
+                            </p>
+                            <p className="text-xs font-extrabold truncate">
+                              {banner.title}
+                            </p>
+                          </div>
+                        )}
                       </div>
                     </motion.div>
                   );

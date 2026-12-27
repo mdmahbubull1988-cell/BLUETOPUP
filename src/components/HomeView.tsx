@@ -442,7 +442,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           onPointerUp={handleBannerPointerEnd}
           onPointerCancel={handleBannerPointerEnd}
           onPointerLeave={handleBannerPointerEnd}
-          className="lg:col-span-7 min-w-0 relative rounded-2xl overflow-hidden border border-[#CFE3F9] shadow-sm min-h-[132px] sm:min-h-[160px] bg-[#0B4A93] touch-pan-y select-none"
+          className="lg:col-span-7 min-w-0 relative rounded-2xl overflow-hidden border border-[#CFE3F9] shadow-sm min-h-[150px] sm:min-h-[185px] bg-[#0B4A93] touch-pan-y select-none"
         >
           <div
             className={`flex h-full w-full will-change-transform ${
@@ -462,6 +462,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   key={banner.id}
                   role="button"
                   tabIndex={0}
+                  aria-label={banner.title || 'Banner'}
                   onClick={() => {
                     if (bannerMovedRef.current) return;
                     handleBannerAction(banner.targetGameId);
@@ -472,48 +473,53 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       handleBannerAction(banner.targetGameId);
                     }
                   }}
-                  className="w-full h-full shrink-0 p-3.5 sm:p-5 flex flex-col justify-between relative overflow-hidden cursor-pointer"
-                  style={{
-                    background: `linear-gradient(135deg, ${banner.from}, ${banner.to})`,
-                  }}
-                >
-                  {showBannerImg && (
-                    <>
-                      <img
-                        src={banner.imageUrl}
-                        alt={banner.title}
-                        loading={banner.id === activeBanners[0]?.id ? 'eager' : 'lazy'}
-                        decoding="async"
-                        fetchPriority={banner.id === activeBanners[0]?.id ? 'high' : 'low'}
-                        referrerPolicy="no-referrer"
-                        onError={() =>
-                          setFailedBannerIds((prev) => ({
-                            ...prev,
-                            [banner.id]: true,
-                          }))
+                  className={
+                    showBannerImg
+                      ? 'w-full h-full shrink-0 relative overflow-hidden cursor-pointer bg-[#EEF6FE]'
+                      : 'w-full h-full shrink-0 p-3.5 sm:p-5 flex flex-col justify-between relative overflow-hidden cursor-pointer'
+                  }
+                  style={
+                    showBannerImg
+                      ? undefined
+                      : {
+                          background: `linear-gradient(135deg, ${banner.from}, ${banner.to})`,
                         }
-                        className="absolute inset-0 w-full h-full object-cover"
-                      />
-                      <div
-                        aria-hidden="true"
-                        className="absolute inset-0 bg-gradient-to-r from-[#061A33]/90 via-[#0B2A4A]/65 to-[#0B2A4A]/25"
-                      />
+                  }
+                >
+                  {showBannerImg ? (
+                    <img
+                      src={banner.imageUrl}
+                      alt={banner.title || 'BlueTopUp Banner'}
+                      loading={banner.id === activeBanners[0]?.id ? 'eager' : 'lazy'}
+                      decoding="async"
+                      fetchPriority={banner.id === activeBanners[0]?.id ? 'high' : 'low'}
+                      referrerPolicy="no-referrer"
+                      onError={() =>
+                        setFailedBannerIds((prev) => ({
+                          ...prev,
+                          [banner.id]: true,
+                        }))
+                      }
+                      className="w-full h-full object-cover object-center block"
+                    />
+                  ) : (
+                    <>
+                      <div className="relative z-10 max-w-md">
+                        <p className="text-[10px] sm:text-[11px] font-semibold text-[#CBE4FF] mb-0.5 sm:mb-1 drop-shadow-xs line-clamp-1">
+                          {banner.subtitle}
+                        </p>
+                        <h2 className="text-base sm:text-2xl font-bold text-white leading-tight [text-wrap:balance] drop-shadow-xs line-clamp-2">
+                          {banner.title}
+                        </h2>
+                      </div>
+                      <div className="relative z-10 mt-2.5 sm:mt-3">
+                        <span className="inline-flex items-center gap-1.5 min-h-[32px] sm:min-h-[36px] px-3 sm:px-4 py-1 sm:py-1.5 rounded-xl bg-white text-[#0B4A93] font-bold text-[11px] sm:text-xs hover:bg-[#EEF6FE] transition-colors shadow-sm">
+                          <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#1472D6]" />
+                          {banner.cta}
+                        </span>
+                      </div>
                     </>
                   )}
-                  <div className="relative z-10 max-w-md">
-                    <p className="text-[10px] sm:text-[11px] font-semibold text-[#CBE4FF] mb-0.5 sm:mb-1 drop-shadow-xs line-clamp-1">
-                      {banner.subtitle}
-                    </p>
-                    <h2 className="text-base sm:text-2xl font-bold text-white leading-tight [text-wrap:balance] drop-shadow-xs line-clamp-2">
-                      {banner.title}
-                    </h2>
-                  </div>
-                  <div className="relative z-10 mt-2.5 sm:mt-3">
-                    <span className="inline-flex items-center gap-1.5 min-h-[32px] sm:min-h-[36px] px-3 sm:px-4 py-1 sm:py-1.5 rounded-xl bg-white text-[#0B4A93] font-bold text-[11px] sm:text-xs hover:bg-[#EEF6FE] transition-colors shadow-sm">
-                      <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#1472D6]" />
-                      {banner.cta}
-                    </span>
-                  </div>
                 </div>
               );
             })}

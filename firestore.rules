@@ -280,7 +280,7 @@ service cloud.firestore {
 
     function isValidStoreSettings(data) {
       return data.keys().hasAll(['id', 'activeStart', 'activeEnd', 'slaMinutes', 'isManualOnline', 'noticeText', 'bkashNumber', 'nagadNumber', 'rocketNumber', 'whatsappNumber', 'minWithdrawAmount', 'withdrawFee', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'activeStart', 'activeEnd', 'slaMinutes', 'isManualOnline', 'noticeText', 'bkashNumber', 'nagadNumber', 'rocketNumber', 'whatsappNumber', 'telegramLink', 'helplineNumber', 'androidAppUrl', 'androidAppTitle', 'androidAppNote', 'adEnabled', 'adTitle', 'adSubtitle', 'adImageUrl', 'adLinkUrl', 'adCtaText', 'fbPixelId', 'googleTagId', 'minWithdrawAmount', 'withdrawFee', 'autoDepositEnabled', 'autoApproveMax', 'autoDepositMethods', 'packagesCustomMode', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'activeStart', 'activeEnd', 'slaMinutes', 'isManualOnline', 'noticeText', 'bkashNumber', 'nagadNumber', 'rocketNumber', 'whatsappNumber', 'telegramLink', 'helplineNumber', 'androidAppUrl', 'androidAppTitle', 'androidAppNote', 'adEnabled', 'adTitle', 'adSubtitle', 'adImageUrl', 'adLinkUrl', 'adCtaText', 'fbPixelId', 'googleTagId', 'minWithdrawAmount', 'withdrawFee', 'phoneLast3Fee', 'autoDepositEnabled', 'autoApproveMax', 'autoDepositMethods', 'packagesCustomMode', 'updatedAt'])
         && data.id == 'storeConfig'
         && data.activeStart is string && data.activeStart.size() == 5 && data.activeStart.matches('^[0-2][0-9]:[0-5][0-9]$')
         && data.activeEnd is string && data.activeEnd.size() == 5 && data.activeEnd.matches('^[0-2][0-9]:[0-5][0-9]$')
@@ -306,6 +306,7 @@ service cloud.firestore {
         && (!('googleTagId' in data) || (data.googleTagId is string && data.googleTagId.size() <= 32))
         && data.minWithdrawAmount is number && data.minWithdrawAmount >= 10 && data.minWithdrawAmount <= 10000
         && data.withdrawFee is number && data.withdrawFee >= 0 && data.withdrawFee <= 500
+        && (!('phoneLast3Fee' in data) || (data.phoneLast3Fee is number && data.phoneLast3Fee >= 0 && data.phoneLast3Fee <= 500))
         && (!('autoDepositEnabled' in data) || data.autoDepositEnabled is bool)
         && (!('autoApproveMax' in data) || (data.autoApproveMax is int && data.autoApproveMax >= 1 && data.autoApproveMax <= 1000000))
         && (!('autoDepositMethods' in data) || (

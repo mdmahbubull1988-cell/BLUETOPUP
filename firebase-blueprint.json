@@ -232,6 +232,7 @@
         "googleTagId": { "type": "string", "maxLength": 32 },
         "minWithdrawAmount": { "type": "number" },
         "withdrawFee": { "type": "number" },
+        "phoneLast3Fee": { "type": "number" },
         "autoDepositEnabled": { "type": "boolean" },
         "autoApproveMax": { "type": "integer" },
         "autoDepositMethods": { "type": "object", "description": "Enabled methods map for auto SMS deposit (bKash, Nagad, Rocket)" },

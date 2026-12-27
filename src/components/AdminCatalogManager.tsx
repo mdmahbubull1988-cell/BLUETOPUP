@@ -183,13 +183,14 @@ export const AdminCatalogManager: React.FC<AdminCatalogManagerProps> = ({
 
   const handleSubmitBanner = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanTitle = bannerTitle.trim().slice(0, 80);
-    if (!cleanTitle) return;
-
-    const id = editingBannerId || `ban_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const cleanImageUrl = isValidImageSrc(bannerImageUrl)
       ? bannerImageUrl.trim()
       : '';
+    const cleanTitle =
+      bannerTitle.trim().slice(0, 80) || (cleanImageUrl ? 'Banner' : '');
+    if (!cleanTitle) return;
+
+    const id = editingBannerId || `ban_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const customTrim = bannerCustomLink.trim().slice(0, 128);
     const resolvedTarget =
       bannerTargetGameId === '__custom_url__'
@@ -201,7 +202,7 @@ export const AdminCatalogManager: React.FC<AdminCatalogManagerProps> = ({
     await onSaveBanner({
       id,
       title: cleanTitle,
-      subtitle: bannerSubtitle.trim().slice(0, 120),
+      subtitle: cleanImageUrl ? '' : bannerSubtitle.trim().slice(0, 120),
       cta: bannerCta.trim().slice(0, 40) || 'Order Now',
       from: /^#[0-9A-Fa-f]{6}$/.test(bannerFrom) ? bannerFrom : '#1E88E5',
       to: /^#[0-9A-Fa-f]{6}$/.test(bannerTo) ? bannerTo : '#0A3A73',
@@ -258,14 +259,18 @@ export const AdminCatalogManager: React.FC<AdminCatalogManagerProps> = ({
             )}
           </div>
 
+          <div className="rounded-xl bg-[#EEF6FE] border border-[#CFE3F9] px-3.5 py-2 text-[11px] text-[#0B4A93]">
+            ছবি দিলে হোম পেজে শুধুই আপনার পরিষ্কার ছবিটি দেখাবে—উপরে কোনো আলাদা লেখা বা ঝাপসা লেয়ার বসবে না। (ছবি ছাড়া ব্যানার দিতে চাইলে নিচে Title লিখুন।)
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="sm:col-span-2">
               <label className="block text-xs font-bold text-[#0B2A4A] mb-1">
-                ব্যানারের মূল শিরোনাম (Title)
+                ব্যানারের মূল শিরোনাম (Title — ছবি দিলে ঐচ্ছিক)
               </label>
               <input
                 type="text"
-                required
+                required={!isValidImageSrc(bannerImageUrl)}
                 maxLength={80}
                 value={bannerTitle}
                 onChange={(e) => setBannerTitle(e.target.value)}
@@ -276,7 +281,7 @@ export const AdminCatalogManager: React.FC<AdminCatalogManagerProps> = ({
 
             <div className="sm:col-span-2">
               <label className="block text-xs font-bold text-[#0B2A4A] mb-1">
-                সাব-টাইটেল (Subtitle)
+                সাব-টাইটেল (Subtitle — ছবি দিলে দেখাবে না)
               </label>
               <input
                 type="text"
@@ -290,11 +295,11 @@ export const AdminCatalogManager: React.FC<AdminCatalogManagerProps> = ({
 
             <div>
               <label className="block text-xs font-bold text-[#0B2A4A] mb-1">
-                বাটন লেখা (CTA)
+                বাটন লেখা (CTA — ঐচ্ছিক)
               </label>
               <input
                 type="text"
-                required
+                required={!isValidImageSrc(bannerImageUrl)}
                 maxLength={40}
                 value={bannerCta}
                 onChange={(e) => setBannerCta(e.target.value)}

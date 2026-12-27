@@ -182,11 +182,17 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
         res.status(403).json({ ok: false, error: 'Forbidden' });
         return;
       }
+      const rawTrx = String(d.trxId || '');
+      const phoneMatch = /^NUM-(\d{3})(?:-F(\d{1,3}))?-([A-Z0-9]{3,12})$/i.exec(rawTrx.trim());
+      const netAmt = Number(d.amount || 0);
+      const refLine = phoneMatch
+        ? `ফোনের শেষ ৩ ডিজিট: ${phoneMatch[1]} (চার্জ ৳${phoneMatch[2] || 0}, পাঠানো ৳${netAmt + Number(phoneMatch[2] || 0)})`
+        : `TrxID: ${rawTrx}`;
       messageText = [
         '💰 নতুন ডিপোজিট রিকোয়েস্ট! (BlueTopUp)',
         `মেথড: ${String(d.method || '')}`,
-        `টাকা: ৳${String(d.amount || 0)}`,
-        `TrxID: ${String(d.trxId || '')}`,
+        `ওয়ালেটে যোগ: ৳${String(netAmt)}`,
+        refLine,
         `কাস্টমার: ${String(d.userName || 'Customer')}`,
       ].join('\n');
     } else {

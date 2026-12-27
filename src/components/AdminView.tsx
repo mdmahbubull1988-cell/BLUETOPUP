@@ -49,6 +49,11 @@ import {
   getCustomerTierStatus,
   isPhoneAuthEmail,
 } from '../utils/customerTier';
+import {
+  formatDepositRefLabel,
+  getEffectivePhoneLast3Fee,
+  parsePhoneLast3Code,
+} from '../utils/depositVerification';
 import type {
   AdminAuditLog,
   AdminRole,
@@ -493,6 +498,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
     String(settings.minWithdrawAmount)
   );
   const [withdrawFee, setWithdrawFee] = useState(String(settings.withdrawFee));
+  const [phoneLast3Fee, setPhoneLast3Fee] = useState(
+    String(getEffectivePhoneLast3Fee(settings))
+  );
   const [savingSettings, setSavingSettings] = useState(false);
 
   const [nowMs, setNowMs] = useState(Date.now());
@@ -514,6 +522,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
     setAndroidAppNote(settings.androidAppNote || '');
     setMinWithdrawAmount(String(settings.minWithdrawAmount));
     setWithdrawFee(String(settings.withdrawFee));
+    setPhoneLast3Fee(String(getEffectivePhoneLast3Fee(settings)));
   }, [settings]);
 
   useEffect(() => {
@@ -636,7 +645,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
         pushAdminNotification({
           id: `n_dep_${d.id}`,
           title: `নতুন অ্যাড মানি: ৳${d.amount} (${d.method})`,
-          subtitle: `${d.userName || 'Customer'} · TrxID: ${d.trxId}`,
+          subtitle: `${d.userName || 'Customer'} · ${formatDepositRefLabel(d.trxId, d.amount)}`,
           section: 'deposits',
           timeMs: Date.now(),
         });
@@ -915,6 +924,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
     const sla = Math.min(180, Math.max(5, Math.round(Number(slaMinutes) || 30)));
     const minWd = Math.min(10000, Math.max(10, Math.round(Number(minWithdrawAmount) || 100)));
     const fee = Math.min(500, Math.max(0, Math.round(Number(withdrawFee) || 0)));
+    const rawLast3Fee = Number(phoneLast3Fee);
+    const last3Fee = Number.isFinite(rawLast3Fee)
+      ? Math.min(500, Math.max(0, Math.round(rawLast3Fee)))
+      : 2;
 
     setSavingSettings(true);
     try {
@@ -935,6 +948,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
         androidAppNote: androidAppNote.trim().slice(0, 240),
         minWithdrawAmount: minWd,
         withdrawFee: fee,
+        phoneLast3Fee: last3Fee,
         adEnabled: Boolean(settings.adEnabled),
         adTitle: settings.adTitle || '',
         adSubtitle: settings.adSubtitle || '',
@@ -976,6 +990,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
       androidAppNote: settings.androidAppNote || '',
       minWithdrawAmount: settings.minWithdrawAmount,
       withdrawFee: settings.withdrawFee,
+      phoneLast3Fee: getEffectivePhoneLast3Fee(settings),
       adEnabled: Boolean(settings.adEnabled),
       adTitle: settings.adTitle || '',
       adSubtitle: settings.adSubtitle || '',
@@ -1913,7 +1928,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             [ডিপোজিট] {dep.userName || 'User'} · {dep.method}
                           </p>
                           <p className="text-[11px] font-mono-num text-[#526A84]">
-                            TrxID: <strong>{dep.trxId}</strong>
+                            <strong>{formatDepositRefLabel(dep.trxId, dep.amount)}</strong>
                           </p>
                         </div>
                         <button
@@ -2259,52 +2274,82 @@ export const AdminView: React.FC<AdminViewProps> = ({
                           </span>
                         </div>
 
-                        <div className="bg-[#F5FAFF] border border-[#D9E8F7] rounded-xl p-3 flex items-center justify-between gap-2">
-                          <div className="min-w-0">
-                            <span className="block text-[10px] font-semibold text-[#526A84]">
-                              Transaction ID (TrxID)
-                              {dep.receiverNumber ? ` · প্রাপ্ত নম্বর: ${dep.receiverNumber}` : ''}
-                            </span>
-                            <span className="font-mono-num text-sm font-extrabold text-[#0B2A4A] break-all">
-                              {dep.trxId}
-                            </span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => handleCopy(dep.id, dep.trxId)}
-                            className="min-h-[34px] px-3 rounded-lg bg-white border border-[#D9E8F7] text-[#1472D6] text-xs font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
-                          >
-                            {copiedId === dep.id ? (
-                              <Check className="w-3.5 h-3.5" />
-                            ) : (
-                              <Copy className="w-3.5 h-3.5" />
-                            )}
-                            {copiedId === dep.id ? 'Copied' : 'Copy'}
-                          </button>
-                        </div>
-
-                        {isPending && (() => {
-                          const matchedSms = smsByTrxId.get(dep.trxId.trim().toUpperCase());
-                          if (matchedSms && matchedSms.status === 'unmatched') {
-                            const amountMatches =
-                              Math.round(matchedSms.amount) === Math.round(dep.amount);
-                            return amountMatches ? (
-                              <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-[11px] font-bold text-emerald-700 flex items-center gap-1.5">
-                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                                SMS ভেরিফায়েড ✓ — TrxID ও এমাউন্ট মিলেছে ({matchedSms.method}: ৳
-                                {matchedSms.amount})
-                              </div>
-                            ) : (
-                              <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-[11px] font-bold text-red-700">
-                                সতর্কতা: SMS এমাউন্ট অমিল! (SMS: ৳{matchedSms.amount} / রিকোয়েস্ট: ৳
-                                {dep.amount})
-                              </div>
-                            );
-                          }
+                        {(() => {
+                          const parsedRef = parsePhoneLast3Code(dep.trxId);
                           return (
-                            <p className="text-[11px] font-medium text-[#7E93A9]">
-                              SMS অপেক্ষমান — মোবাইলে SMS এলে বা পেস্ট করলেই যাচাই হবে
-                            </p>
+                            <>
+                              <div className="bg-[#F5FAFF] border border-[#D9E8F7] rounded-xl p-3 flex items-center justify-between gap-2">
+                                <div className="min-w-0">
+                                  <span className="block text-[10px] font-semibold text-[#526A84]">
+                                    {parsedRef.isPhoneLast3
+                                      ? `ফোনের শেষ ৩ ডিজিট (চার্জ ৳${parsedRef.fee})`
+                                      : 'Transaction ID (TrxID)'}
+                                    {dep.receiverNumber ? ` · প্রাপ্ত নম্বর: ${dep.receiverNumber}` : ''}
+                                  </span>
+                                  <span className="font-mono-num text-sm font-extrabold text-[#0B2A4A] break-all">
+                                    {parsedRef.isPhoneLast3 ? (
+                                      <>
+                                        {parsedRef.last3}
+                                        <span className="text-xs font-semibold text-[#526A84] ml-2">
+                                          (পাঠানো: ৳{dep.amount + parsedRef.fee} → ওয়ালেটে: ৳{dep.amount})
+                                        </span>
+                                      </>
+                                    ) : (
+                                      dep.trxId
+                                    )}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleCopy(
+                                      dep.id,
+                                      parsedRef.isPhoneLast3 ? parsedRef.last3 : dep.trxId
+                                    )
+                                  }
+                                  className="min-h-[34px] px-3 rounded-lg bg-white border border-[#D9E8F7] text-[#1472D6] text-xs font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                                >
+                                  {copiedId === dep.id ? (
+                                    <Check className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <Copy className="w-3.5 h-3.5" />
+                                  )}
+                                  {copiedId === dep.id ? 'Copied' : 'Copy'}
+                                </button>
+                              </div>
+
+                              {isPending && (() => {
+                                if (parsedRef.isPhoneLast3) {
+                                  return (
+                                    <p className="text-[11px] font-medium text-[#1E4B7A]">
+                                      নম্বরের শেষ ৩ ডিজিট (<strong>{parsedRef.last3}</strong>) দিয়ে জমা দেওয়া হয়েছে — ম্যানুয়ালি SMS-এ শেষ ৩ ডিজিট মিলিয়ে অনুমোদন করুন।
+                                    </p>
+                                  );
+                                }
+                                const matchedSms = smsByTrxId.get(dep.trxId.trim().toUpperCase());
+                                if (matchedSms && matchedSms.status === 'unmatched') {
+                                  const amountMatches =
+                                    Math.round(matchedSms.amount) === Math.round(dep.amount);
+                                  return amountMatches ? (
+                                    <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-[11px] font-bold text-emerald-700 flex items-center gap-1.5">
+                                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                      SMS ভেরিফায়েড ✓ — TrxID ও এমাউন্ট মিলেছে ({matchedSms.method}: ৳
+                                      {matchedSms.amount})
+                                    </div>
+                                  ) : (
+                                    <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-[11px] font-bold text-red-700">
+                                      সতর্কতা: SMS এমাউন্ট অমিল! (SMS: ৳{matchedSms.amount} / রিকোয়েস্ট: ৳
+                                      {dep.amount})
+                                    </div>
+                                  );
+                                }
+                                return (
+                                  <p className="text-[11px] font-medium text-[#7E93A9]">
+                                    SMS অপেক্ষমান — মোবাইলে SMS এলে বা পেস্ট করলেই যাচাই হবে
+                                  </p>
+                                );
+                              })()}
+                            </>
                           );
                         })()}
 
@@ -2364,7 +2409,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                   onClick={() =>
                                     setDeleteConfirm({
                                       title: 'ডিপোজিট রেকর্ড মুছে ফেলবেন?',
-                                      description: `৳${dep.amount} (${dep.method}) · TrxID: ${dep.trxId} — তালিকা থেকে স্থায়ীভাবে মুছে যাবে।`,
+                                      description: `৳${dep.amount} (${dep.method}) · ${formatDepositRefLabel(dep.trxId, dep.amount)} — তালিকা থেকে স্থায়ীভাবে মুছে যাবে।`,
                                       confirmLabel: 'মুছে ফেলুন',
                                       onConfirm: () => onDeleteDeposit(dep),
                                     })
@@ -3173,7 +3218,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-[#EEF6FE]">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2 border-t border-[#EEF6FE]">
                     <div>
                       <label className="block text-xs font-bold text-[#0B2A4A] mb-1.5">
                         সর্বনিম্ন উইথড্র লিমিট (৳)
@@ -3202,6 +3247,24 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         onChange={(e) => setWithdrawFee(e.target.value)}
                         className="w-full min-h-[44px] px-3 rounded-xl bg-[#F5FAFF] border border-[#D9E8F7] font-mono-num text-sm font-bold text-[#0B2A4A]"
                       />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-[#0B2A4A] mb-1.5">
+                        শেষ ৩ ডিজিট ডিপোজিট চার্জ (৳)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={500}
+                        required
+                        value={phoneLast3Fee}
+                        onChange={(e) => setPhoneLast3Fee(e.target.value)}
+                        className="w-full min-h-[44px] px-3 rounded-xl bg-[#F5FAFF] border border-[#D9E8F7] font-mono-num text-sm font-bold text-[#0B2A4A]"
+                      />
+                      <p className="text-[11px] text-[#607790] mt-1">
+                        TrxID ছাড়া শেষ ৩ ডিজিট দিলে এই চার্জ কাটা হবে (০ = ফ্রি)।
+                      </p>
                     </div>
 
                     <div>

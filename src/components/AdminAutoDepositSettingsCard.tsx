@@ -135,6 +135,7 @@ export const AdminAutoDepositSettingsCard: React.FC<AdminAutoDepositSettingsCard
         androidAppNote: settings.androidAppNote || '',
         minWithdrawAmount: settings.minWithdrawAmount,
         withdrawFee: settings.withdrawFee,
+        phoneLast3Fee: settings.phoneLast3Fee ?? 2,
         adEnabled: Boolean(settings.adEnabled),
         adTitle: settings.adTitle || '',
         adSubtitle: settings.adSubtitle || '',

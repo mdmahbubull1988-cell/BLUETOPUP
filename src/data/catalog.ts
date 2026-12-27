@@ -582,6 +582,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   googleTagId: '',
   minWithdrawAmount: 100,
   withdrawFee: 5,
+  phoneLast3Fee: 2,
   autoDepositEnabled: true,
   autoApproveMax: 50000,
   autoDepositMethods: {

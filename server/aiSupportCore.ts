@@ -160,7 +160,7 @@ function buildSystemInstruction(ctx: AiCustomerContext): string {
       ? ctx.recentDeposits
           .map(
             (d, idx) =>
-              `${idx + 1}. ${d.method} | ৳${d.amount} | TrxID: ${d.trxId} | অবস্থা: ${statusMap[d.status] || d.status}${d.createdAtText ? ` | সময়: ${d.createdAtText}` : ''}`
+              `${idx + 1}. ${d.method} | ৳${d.amount} | ${d.trxId.startsWith('শেষ ৩') ? d.trxId : `TrxID: ${d.trxId}`} | অবস্থা: ${statusMap[d.status] || d.status}${d.createdAtText ? ` | সময়: ${d.createdAtText}` : ''}`
           )
           .join('\n')
       : ctx.isSignedIn
